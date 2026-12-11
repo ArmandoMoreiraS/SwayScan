@@ -3,6 +3,15 @@
 > Este archivo lo lee Claude Code al iniciar cada sesión. La política completa
 > para personas está en [GOBERNANZA_IA.md](GOBERNANZA_IA.md).
 
+## Contexto persistente (leer siempre)
+
+@docs/contexto/constitucion.md
+@docs/contexto/estado.md
+
+- Decisiones técnicas: `docs/contexto/decisiones.md` · Specs: `specs/NNN-slug/` · Contratos: `docs/contratos/`.
+- **Flujo de trabajo (Spec Driven Development):** `/spec` → `/planificar` → `/implementar`. `/contexto` para retomar.
+  No se implementan features sin spec aprobada (ver Constitución, principio I).
+
 ## Contexto del proyecto
 
 Proyecto de tesis: plataforma de 4 celdas de carga (HX711) con ESP32 para medir
@@ -12,8 +21,9 @@ peso y validar el **centro de presión (COP)**.
 |---|---|
 | `firmware/esp32code/esp32code.ino` | Firmware ESP32: lee 4 celdas y envía CSV por Serial (115200 baudios) |
 | `firmware/esp32code/apwifieeprommode.h` | Modo punto de acceso WiFi + guardado de credenciales en EEPROM |
-| `backend/plotter de señal.py` | Script Python: lee el Serial, grafica el COP en vivo, calibra y guarda capturas |
-| `frontend/` | Interfaz de usuario (vacío por ahora) |
+| `backend/plotter de señal.py` | Prototipo: lee el Serial, grafica el COP con matplotlib, calibra y guarda capturas (referencia, no es la app) |
+| `backend/app/` | API FastAPI + WebSocket, adquisición, ML (ONNX) |
+| `frontend/` | App Angular |
 
 El sketch de Arduino debe vivir en una carpeta con su mismo nombre (`firmware/esp32code/`); no moverlo fuera de ella.
 
