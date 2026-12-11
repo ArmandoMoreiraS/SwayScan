@@ -11,6 +11,20 @@ Formato:
 
 ---
 
+## D-005 — Cierre de la constitución v1.0  (2026-12-11 · Aceptada)
+**Contexto:** decisiones pendientes del borrador 0.2 y contexto clínico del proyecto.
+**Decisión:**
+- ESP32 como cliente WebSocket del backend (datos + comandos por el mismo canal), sin broker MQTT.
+- WiFiManager para configurar WiFi y dirección del backend; reemplaza `apwifieeprommode.h`.
+- Roles `admin` y `evaluador`; los pacientes no inician sesión.
+- Sin token de dispositivo (un solo ESP32). Riesgo aceptado; mitigación: muestras solo con prueba activa
+  iniciada por un usuario autenticado. Token queda como mejora futura.
+- Servidor accesible desde internet: proxy con TLS (HTTPS/WSS); bases de datos no expuestas.
+- Evaluación = 4 pruebas (ojos abiertos/cerrados × superficie rígida/blanda) de `n` segundos; análisis por ROI.
+- ML en dos fases: primero recolección y caracterización; después modelo ONNX en la app (specs propias).
+**Consecuencias:** el firmware debe reescribir su conectividad (WiFi + WebSocket). La app es herramienta de
+investigación, no de diagnóstico.
+
 ## D-004 — Adquisición por WiFi a 10 Hz, PostgreSQL + MongoDB, contenedores y login  (2026-12-11 · Aceptada)
 **Contexto:** definición de la constitución.
 **Decisión:** el ESP32 envía a 10 Hz por WiFi y la medición se inicia desde el frontend. PostgreSQL guarda usuarios,

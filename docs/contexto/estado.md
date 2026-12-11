@@ -5,8 +5,8 @@
 
 - **Última actualización:** 2026-12-11
 - **Feature activa:** ninguna
-- **Fase:** definición de la constitución
-- **Siguiente paso:** cerrar las decisiones pendientes de `constitucion.md` → v1.0; luego primera `/spec`.
+- **Fase:** constitución v1.0 cerrada
+- **Siguiente paso:** primera `/spec` (propuesta: infraestructura base — compose, Postgres, Mongo, proxy y login).
 
 ## Hecho
 - Gobernanza de IA (`CLAUDE.md`, `GOBERNANZA_IA.md`, `.claude/settings.json`).
