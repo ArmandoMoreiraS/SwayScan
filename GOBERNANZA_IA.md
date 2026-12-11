@@ -1,0 +1,50 @@
+# Gobernanza del uso de IA (Claude) — Tesis
+
+Versión 1.0 · 2026-12-11
+
+## 1. Objetivo
+
+Usar Claude como **asistente** en el proyecto sin comprometer la autoría, la integridad de los
+datos experimentales ni la seguridad del hardware.
+
+## 2. Usos permitidos ✅
+
+- Explicar código, librerías (HX711, pyserial, matplotlib) y conceptos (COP, calibración).
+- Depurar errores y proponer correcciones al firmware y al script de Python.
+- Revisar redacción, ortografía y estructura de textos **escritos por la persona autora**.
+- Sugerir pruebas, casos de validación y formas de analizar los datos.
+
+## 3. Usos no permitidos ❌
+
+- Generar datos, mediciones o gráficas y presentarlos como resultados experimentales.
+- Redactar capítulos o secciones completas de la tesis para entregarlos como propios.
+- Inventar referencias bibliográficas: **toda cita se verifica en la fuente original**.
+- Compartir contraseñas, credenciales WiFi o datos personales de participantes con la IA.
+
+## 4. Reglas de trabajo
+
+1. **La persona autora revisa y entiende todo cambio** antes de aceptarlo. Si no se puede
+   explicar el código, no se integra.
+2. **Todo cambio al firmware se prueba en el hardware real** antes de usarlo para medir.
+3. Las constantes de calibración solo cambian tras una calibración física documentada.
+4. Los cambios hechos con IA se trabajan en `develop` y pasan a `main` solo tras revisión.
+5. Las reglas técnicas para Claude están en [CLAUDE.md](CLAUDE.md) y los permisos en
+   [.claude/settings.json](.claude/settings.json).
+
+## 5. Integridad académica
+
+- Consultar y cumplir el reglamento de la universidad y las indicaciones del asesor/a sobre IA.
+- Declarar el uso de IA en la tesis (p. ej., en la metodología o en agradecimientos). Texto sugerido:
+
+  > *Durante el desarrollo de este trabajo se utilizó el asistente de IA Claude (Anthropic) como
+  > apoyo para la depuración de código y la revisión de redacción. Todo el contenido fue revisado,
+  > verificado y es responsabilidad de la persona autora.*
+
+## 6. Bitácora de uso de IA
+
+Registrar los usos relevantes (sirve como evidencia ante el asesor/a o el jurado).
+
+| Fecha | Archivo / sección | Qué se pidió | Qué se aceptó / modificó | Verificado en hardware |
+|---|---|---|---|---|
+| 2026-12-11 | Repositorio | Crear gobernanza de uso de IA | Se crearon `CLAUDE.md`, `GOBERNANZA_IA.md`, `.claude/settings.json` | N/A |
+| 2026-12-11 | Repositorio | Inicializar git y reorganizar carpetas | Ramas `main`/`develop`; estructura `firmware/`, `backend/`, `frontend/` | N/A |
