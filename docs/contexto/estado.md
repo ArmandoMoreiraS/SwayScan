@@ -4,9 +4,9 @@
 > Al iniciar sesión, usar `/contexto`.
 
 - **Última actualización:** 2026-12-12
-- **Feature activa:** 001 infra-base
-- **Fase:** implementación (T01–T15 hechas; T16 en curso)
-- **Siguiente paso:** la persona completa T16 (ver abajo); luego marcar spec 001 `Implementada` y `/spec` de la 002.
+- **Feature activa:** 002 adquisicion-control
+- **Fase:** spec
+- **Siguiente paso:** resolver los [ACLARAR] de la spec 002 y aprobarla.
 - **Entorno:** levantado con `docker compose up -d --build` (2026-12-12). Disco C muy justo (~6 GB libres antes del build).
 - **Hoja de ruta:** 001 infra-base → 002 adquisicion-control (+ simulador) → 003 calculo-cop → 004 plotter-cop → 005 persistencia-series → 006 firmware-wifi-ws. Después: login/roles, proxy TLS (ver D-006).
 
@@ -25,7 +25,7 @@
 ## Specs
 | NNN | Título | Estado |
 |---|---|---|
-| 001 | Infraestructura base (compose, Postgres, Mongo, salud) | En implementación |
+| 001 | Infraestructura base (compose, Postgres, Mongo, salud) | Implementada (2026-12-12) |
 
 ## Verificación T16 (spec 001) — 2026-12-12, parcial (Claude)
 - ✅ #1 `docker compose config`: sin errores.
@@ -34,8 +34,10 @@
 - ✅ #5 postgres/mongo sin puertos publicados (`docker compose port` vacío).
 - ✅ #6 (parcial) backend y frontend publicados solo en `127.0.0.1` (falta prueba desde otro equipo).
 - ✅ #9 la persona confirma en `localhost:4200`: Backend alcanzable, PostgreSQL y MongoDB disponibles.
+- ✅ #7 (MongoDB) la persona confirma: con mongo parado `/health` da `degradado` / `mongo: no_disponible`; al arrancarlo vuelve a `ok` sin reiniciar el backend.
 - ✅ T01: `.env.example` creado y versionable.
-- ⏳ Pendiente de la persona: #4, #7, #8, #10, #11–#16.
+- ✅ #7 (PostgreSQL), #8, #10, #11, #13: la persona confirma que todo funciona.
+- ⏳ No verificadas (opcionales): #4, #12, #14, #15, #16 y RNF-07 en Linux.
 
 ## Bloqueos / notas
 - `.gitignore` regla `.env.*` ignora `.env.example`: corregir en la 001 (RF-03).

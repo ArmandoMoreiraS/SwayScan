@@ -48,3 +48,4 @@ Registrar los usos relevantes (sirve como evidencia ante el asesor/a o el jurado
 |---|---|---|---|---|
 | 2026-12-11 | Repositorio | Crear gobernanza de uso de IA | Se crearon `CLAUDE.md`, `GOBERNANZA_IA.md`, `.claude/settings.json` | N/A |
 | 2026-12-11 | Repositorio | Inicializar git y reorganizar carpetas | Ramas `main`/`develop`; estructura `firmware/`, `backend/`, `frontend/` | N/A |
+| 2026-12-12 | `specs/001-infra-base/`, compose, backend, frontend | Spec, plan e implementación de la infraestructura base (Opus: spec; Sonnet: plan; Haiku: tareas; verificación del agente principal) | Spec 001 aprobada (D-006, D-007); docker compose con Postgres/Mongo, `/health` y estado en el frontend; pruebas Docker T16 confirmadas por la persona | N/A (sin firmware) |

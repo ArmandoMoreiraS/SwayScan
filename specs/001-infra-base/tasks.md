@@ -192,7 +192,7 @@
   enlace al contrato `docs/contratos/rest-v1.md`.
 - **Hecho cuando:** la sección existe y menciona literalmente los comandos `docker compose up -d --build`, `docker compose down` y `docker compose down -v`.
 
-## T16 — Verificación con Docker real (la hace la persona)  `[ ]`
+## T16 — Verificación con Docker real (la hace la persona)  `[x]`
 - **Cubre:** RF-01, RF-02, RF-04, RF-05, RF-07, RF-08, RF-09, RF-10, RF-11, RF-12, RF-14, RNF-01, RNF-02, RNF-03, RNF-06, RNF-07, RNF-08
 - **Depende de:** T01–T15
 - **Archivos:** ninguno (se registra el resultado en `estado.md`)

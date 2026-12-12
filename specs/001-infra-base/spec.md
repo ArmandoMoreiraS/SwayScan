@@ -1,6 +1,6 @@
 # Spec 001 — Infraestructura base (entorno de contenedores)
 
-- **Estado:** Aprobada (2026-12-12)
+- **Estado:** Implementada (2026-12-12)
 - **Fecha:** 2026-12-12
 - **Solicitud original:** [solicitud.md](solicitud.md)
 
