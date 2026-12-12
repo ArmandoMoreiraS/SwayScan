@@ -4,9 +4,9 @@
 > Al iniciar sesión, usar `/contexto`.
 
 - **Última actualización:** 2026-12-12
-- **Feature activa:** ninguna (001 cerrada)
-- **Fase:** spec 001 implementada
-- **Siguiente paso:** `/spec 002 adquisicion-control` (lo lanza la persona).
+- **Feature activa:** 002 adquisicion-control
+- **Fase:** spec 002 aprobada
+- **Siguiente paso:** `/planificar 002`.
 - **Entorno:** levantado con `docker compose up -d --build` (2026-12-12). Disco C muy justo (~6 GB libres antes del build).
 - **Hoja de ruta:** 001 infra-base → 002 adquisicion-control (+ simulador) → 003 calculo-cop → 004 plotter-cop → 005 persistencia-series → 006 firmware-wifi-ws. Después: login/roles, proxy TLS (ver D-006).
 
@@ -26,6 +26,7 @@
 | NNN | Título | Estado |
 |---|---|---|
 | 001 | Infraestructura base (compose, Postgres, Mongo, salud) | Implementada (2026-12-12) |
+| 002 | Adquisición y control (contrato ESP32↔backend, REST, simulador, verificación e2e) | Aprobada (2026-12-12) |
 
 ## Verificación T16 (spec 001) — 2026-12-12, parcial (Claude)
 - ✅ #1 `docker compose config`: sin errores.
@@ -40,4 +41,6 @@
 - ⏳ No verificadas (opcionales): #4, #12, #14, #15, #16 y RNF-07 en Linux.
 
 ## Bloqueos / notas
+- Firmware actual envía a 5 Hz (`INTERVALO_MS = 200`), no 10 Hz: resolver en la 006.
+- Backend publicado solo en 127.0.0.1: un ESP32 real por WiFi no podrá conectarse (resolver en 006 o spec del proxy).
 - `.gitignore` regla `.env.*` ignora `.env.example`: corregir en la 001 (RF-03).
