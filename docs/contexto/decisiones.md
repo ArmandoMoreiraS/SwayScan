@@ -11,6 +11,23 @@ Formato:
 
 ---
 
+## D-007 — Decisiones técnicas del plan de la spec 001 (infra-base)  (2026-12-12 · Aceptada)
+**Contexto:** plan de `specs/001-infra-base/plan.md` §6.
+**Decisión:**
+1. Conexión a BD: `psycopg 3` (`psycopg[binary]`) para PostgreSQL y `PyMongo` síncrono para MongoDB, usados desde
+   hilos (`asyncio.to_thread`). Sin ORM ni Motor; ORM y migraciones se deciden en la 002.
+2. Contrato REST v1 de salud: `{"estado":"ok|degradado","postgres":"disponible|no_disponible","mongo":"disponible|no_disponible"}`,
+   siempre HTTP 200, público y sin detalles internos. Reemplaza al `{"status":"ok"}` del esqueleto.
+3. Configuración del frontend en tiempo de ejecución: `/config.json` generado desde `BACKEND_PUBLIC_URL`; sin
+   contenedores se usa `environment.apiUrl`.
+4. Imágenes fijadas por minor: `python:3.11-slim-bookworm`, `node:24-bookworm-slim`, `postgres:16`, `mongo:7.0`;
+   backend instalado desde `requirements.txt` con versiones exactas.
+5. Variables obligatorias `POSTGRES_USER/PASSWORD/DB` y `MONGO_USER/PASSWORD/DB`, validadas por compose y por
+   `pydantic-settings`; puertos, `BACKEND_PUBLIC_URL` y `CORS_ORIGINS` con valor por defecto.
+**Consecuencias:** el backend sin contenedores también necesita esas seis variables (`backend/.env`). Configuración
+local: `.env` en la raíz (compose; incluye las variables del frontend) y `backend/.env` (backend sin Docker),
+ambos ignorados por git.
+
 ## D-006 — Excepciones temporales: sin login y sin proxy TLS en las primeras specs  (2026-12-12 · Aceptada)
 **Contexto:** se quiere tener cuanto antes el flujo completo de medición (iniciar → adquirir → guardar → graficar,
 specs 001–006), pero la constitución exige login (VI), IDs creados por PostgreSQL (IV) y tráfico cifrado mediante

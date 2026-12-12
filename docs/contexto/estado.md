@@ -5,8 +5,8 @@
 
 - **Última actualización:** 2026-12-12
 - **Feature activa:** 001 infra-base
-- **Fase:** spec aprobada
-- **Siguiente paso:** `/planificar 001`.
+- **Fase:** plan aprobado (D-007)
+- **Siguiente paso:** `/implementar 001` (T01–T15; T16 la verifica la persona con Docker).
 - **Hoja de ruta:** 001 infra-base → 002 adquisicion-control (+ simulador) → 003 calculo-cop → 004 plotter-cop → 005 persistencia-series → 006 firmware-wifi-ws. Después: login/roles, proxy TLS (ver D-006).
 
 ## Hecho
@@ -24,7 +24,7 @@
 ## Specs
 | NNN | Título | Estado |
 |---|---|---|
-| 001 | Infraestructura base (compose, Postgres, Mongo, salud) | Aprobada (2026-12-12) |
+| 001 | Infraestructura base (compose, Postgres, Mongo, salud) | Plan aprobado (2026-12-12) |
 
 ## Bloqueos / notas
 - `.gitignore` regla `.env.*` ignora `.env.example`: corregir en la 001 (RF-03).
