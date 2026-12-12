@@ -11,6 +11,19 @@ Formato:
 
 ---
 
+## D-006 — Excepciones temporales: sin login y sin proxy TLS en las primeras specs  (2026-12-12 · Aceptada)
+**Contexto:** se quiere tener cuanto antes el flujo completo de medición (iniciar → adquirir → guardar → graficar,
+specs 001–006), pero la constitución exige login (VI), IDs creados por PostgreSQL (IV) y tráfico cifrado mediante
+proxy TLS (VI, VIII).
+**Decisión:**
+- Hasta que exista la spec de login y roles, PostgreSQL solo guarda un **registro mínimo de la prueba** con su UUID,
+  creado al pulsar Iniciar (spec 002). Ese UUID referencia la serie en MongoDB, así que Postgres sigue siendo el dueño
+  de los IDs. Iniciar y detener no requieren sesión.
+- Hasta que exista la spec del proxy, no hay TLS. El backend y el frontend publican sus puertos **solo en `localhost`**
+  (spec 001, RNF-08) y no se usan datos reales de pacientes.
+**Consecuencias:** desviación temporal de los principios VI y VIII. La spec de login y la del proxy deben cerrar estas
+excepciones; al cerrarlas, se añade una decisión que reemplace a esta.
+
 ## D-005 — Cierre de la constitución v1.0  (2026-12-11 · Aceptada)
 **Contexto:** decisiones pendientes del borrador 0.2 y contexto clínico del proyecto.
 **Decisión:**

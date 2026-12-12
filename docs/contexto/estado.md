@@ -3,10 +3,11 @@
 > Hilo de trabajo. Lo actualizan las skills `/spec`, `/planificar` e `/implementar`.
 > Al iniciar sesión, usar `/contexto`.
 
-- **Última actualización:** 2026-12-11
-- **Feature activa:** ninguna
-- **Fase:** constitución v1.0 cerrada
-- **Siguiente paso:** primera `/spec` (propuesta: infraestructura base — compose, Postgres, Mongo, proxy y login).
+- **Última actualización:** 2026-12-12
+- **Feature activa:** 001 infra-base
+- **Fase:** spec aprobada
+- **Siguiente paso:** `/planificar 001`.
+- **Hoja de ruta:** 001 infra-base → 002 adquisicion-control (+ simulador) → 003 calculo-cop → 004 plotter-cop → 005 persistencia-series → 006 firmware-wifi-ws. Después: login/roles, proxy TLS (ver D-006).
 
 ## Hecho
 - Gobernanza de IA (`CLAUDE.md`, `GOBERNANZA_IA.md`, `.claude/settings.json`).
@@ -23,7 +24,7 @@
 ## Specs
 | NNN | Título | Estado |
 |---|---|---|
-| — | — | — |
+| 001 | Infraestructura base (compose, Postgres, Mongo, salud) | Aprobada (2026-12-12) |
 
 ## Bloqueos / notas
-- —
+- `.gitignore` regla `.env.*` ignora `.env.example`: corregir en la 001 (RF-03).
