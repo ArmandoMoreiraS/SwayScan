@@ -5,8 +5,8 @@
 
 - **Última actualización:** 2026-12-12
 - **Feature activa:** 002 adquisicion-control
-- **Fase:** plan 002 aprobado (D-008)
-- **Siguiente paso:** `/implementar 002` (T01–T30; T31 con la persona).
+- **Fase:** implementación 002 (T01–T30 hechas; T31 pendiente)
+- **Siguiente paso:** liberar disco C (≥ 3–5 GB), autorizar `python scripts/verificar_entorno.py` y ejecutar T31.
 - **Entorno:** levantado con `docker compose up -d --build` (2026-12-12). Disco C muy justo (~6 GB libres antes del build).
 - **Hoja de ruta:** 001 infra-base → 002 adquisicion-control (+ simulador) → 003 calculo-cop → 004 plotter-cop → 005 persistencia-series → 006 firmware-wifi-ws. Después: login/roles, proxy TLS (ver D-006).
 
@@ -26,7 +26,7 @@
 | NNN | Título | Estado |
 |---|---|---|
 | 001 | Infraestructura base (compose, Postgres, Mongo, salud) | Implementada (2026-12-12) |
-| 002 | Adquisición y control (contrato ESP32↔backend, REST, simulador, verificación e2e) | Plan aprobado (2026-12-12) |
+| 002 | Adquisición y control (contrato ESP32↔backend, REST, simulador, verificación e2e) | En implementación (T31 pendiente) |
 
 ## Verificación T16 (spec 001) — 2026-12-12, parcial (Claude)
 - ✅ #1 `docker compose config`: sin errores.
@@ -41,6 +41,7 @@
 - ⏳ No verificadas (opcionales): #4, #12, #14, #15, #16 y RNF-07 en Linux.
 
 ## Bloqueos / notas
+- Disco C con ~0.5 GB libres (2026-12-12): riesgo para Docker/PostgreSQL; bloquea T31.
 - Firmware actual envía a 5 Hz (`INTERVALO_MS = 200`), no 10 Hz: resolver en la 006.
 - Backend publicado solo en 127.0.0.1: un ESP32 real por WiFi no podrá conectarse (resolver en 006 o spec del proxy).
 - `.gitignore` regla `.env.*` ignora `.env.example`: corregir en la 001 (RF-03).

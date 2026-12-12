@@ -4,6 +4,11 @@
 # Ningún puerto de las bases de datos se publica al host: solo son accesibles desde la red interna de compose.
 # Los puertos publicados de backend y frontend van atados a 127.0.0.1 hasta que exista la spec del proxy HTTPS (D-006).
 
+# Ancla con la imagen común del backend: backend, migraciones y simulador usan el mismo código y build.
+x-backend: &backend
+  build: ./backend
+  image: swayscan-backend:dev
+
 services:
   postgres:
     image: postgres:16
@@ -37,8 +42,31 @@ services:
       retries: 20
       start_period: 10s
 
+  # Aplica las migraciones SQL de PostgreSQL antes de arrancar el backend (una sola vez, sale con código 0).
+  migraciones:
+    <<: *backend
+    command: ["python", "-m", "app.infra.migraciones"]
+    environment:
+      # Mismas variables de BD que backend (Settings exige las seis); sin CORS_ORIGINS.
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:?Falta POSTGRES_USER en .env (copiar .env.example)}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Falta POSTGRES_PASSWORD en .env (copiar .env.example)}
+      POSTGRES_DB: ${POSTGRES_DB:?Falta POSTGRES_DB en .env (copiar .env.example)}
+      MONGO_HOST: mongo
+      MONGO_PORT: 27017
+      MONGO_USER: ${MONGO_USER:?Falta MONGO_USER en .env (copiar .env.example)}
+      MONGO_PASSWORD: ${MONGO_PASSWORD:?Falta MONGO_PASSWORD en .env (copiar .env.example)}
+      MONGO_DB: ${MONGO_DB:?Falta MONGO_DB en .env (copiar .env.example)}
+    volumes:
+      - ./backend:/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
   backend:
-    build: ./backend
+    <<: *backend
     environment:
       # Host y puerto internos fijados aquí (no van en .env): el backend habla con el servicio "postgres"/"mongo".
       POSTGRES_HOST: postgres
@@ -64,7 +92,21 @@ services:
         condition: service_healthy
       mongo:
         condition: service_healthy
+      migraciones:
+        condition: service_completed_successfully
     restart: unless-stopped
+
+  # Simulador del ESP32 con datos SIMULADOS (no representan a ninguna persona).
+  # Solo arranca con --profile simulador; un "up -d" normal no lo levanta.
+  simulador:
+    <<: *backend
+    profiles: ["simulador"]
+    command: ["python", "/scripts/simulador_esp32.py", "--url", "ws://backend:8000/ws/dispositivo"]
+    volumes:
+      - ./scripts:/scripts:ro
+    depends_on:
+      - backend
+    restart: "no"
 
   frontend:
     build: ./frontend

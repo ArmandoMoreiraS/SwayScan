@@ -1,11 +1,63 @@
-from fastapi import FastAPI
+import asyncio
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
-from app.api import health
+from app.acquisition.servicio import ServicioPruebas
+from app.api import health, pruebas
 from app.config import settings
-from app.ws import stream
+from app.domain.errores import ErrorDominio
+from app.infra.pruebas_repo import RepoPostgres
+from app.ws import dispositivo, stream
 
-app = FastAPI(title="SwayScan API")
+logger = logging.getLogger("swayscan")
+
+# Cada cuánto se registra el aviso agregado de descartes sin prueba (segundos)
+INTERVALO_DESCARTES_S = 10.0
+
+
+async def _avisar_descartes(servicio: ServicioPruebas) -> None:
+    """Registra cada `INTERVALO_DESCARTES_S` los descartes sin prueba acumulados (agregados)."""
+    while True:
+        await asyncio.sleep(INTERVALO_DESCARTES_S)
+        aviso = servicio.resumen_descartes()
+        if aviso:
+            logger.warning(aviso)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    # Los tests instalan su propio servicio en memoria antes de arrancar la app
+    if not hasattr(app.state, "servicio"):
+        app.state.servicio = ServicioPruebas(RepoPostgres(settings))
+    servicio = app.state.servicio
+
+    # "swayscan" (este módulo) y "app" (servicio, ws, infra: getLogger(__name__)) a INFO
+    for registro in (logger, logging.getLogger("app")):
+        if not registro.handlers:
+            manejador = logging.StreamHandler()
+            manejador.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+            registro.addHandler(manejador)
+            registro.setLevel(logging.INFO)
+
+    # El arranque no espera a PostgreSQL: las pruebas huérfanas se cierran en segundo plano
+    tareas = [
+        asyncio.create_task(servicio.arrancar()),
+        asyncio.create_task(_avisar_descartes(servicio)),
+    ]
+    try:
+        yield
+    finally:
+        for tarea in tareas:
+            tarea.cancel()
+        await asyncio.gather(*tareas, return_exceptions=True)
+
+
+app = FastAPI(title="SwayScan API", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -16,3 +68,14 @@ app.add_middleware(
 
 app.include_router(health.router)
 app.include_router(stream.router)
+app.include_router(pruebas.router)
+app.include_router(dispositivo.router)
+
+
+@app.exception_handler(ErrorDominio)
+async def manejar_error_dominio(request: Request, error_dominio: ErrorDominio) -> JSONResponse:
+    """Traduce un error de dominio a `{"error": {"codigo", "mensaje", "prueba_id"?}}`."""
+    error = {"codigo": error_dominio.codigo, "mensaje": error_dominio.mensaje}
+    if error_dominio.prueba_id is not None:
+        error["prueba_id"] = error_dominio.prueba_id
+    return JSONResponse(status_code=error_dominio.status, content={"error": error})

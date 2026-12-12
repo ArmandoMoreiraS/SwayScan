@@ -16,4 +16,5 @@ RUN pip install --no-cache-dir -r requirements.txt
 EXPOSE 8000
 
 # --reload: recarga al cambiar el código montado (en Windows requiere WATCHFILES_FORCE_POLLING, ver compose).
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+# Ping del WebSocket cada 2 s con timeout de 2 s: detecta la caída del ESP32 en ≤ 4 s (RNF-05).
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload", "--ws-ping-interval", "2", "--ws-ping-timeout", "2"]

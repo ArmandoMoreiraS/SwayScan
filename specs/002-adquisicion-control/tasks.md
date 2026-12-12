@@ -11,7 +11,7 @@
 - Las tareas no ejecutan Docker ni HTTP. La verificación E2E es el único script `scripts/verificar_entorno.py` (T31, la autoriza la persona).
 - Orden: contratos/migración (T01–T03) → dominio con tests primero (T04–T11) → migraciones y repo (T12–T14) → API/WS (T15–T19) → contenedores (T20–T21) → simulador (T22–T23) → verificación (T24–T29) → docs y ejecución (T30–T31).
 
-## T01 — Contrato ESP32 ↔ backend v1.0  `[ ]` `[P]`
+## T01 — Contrato ESP32 ↔ backend v1.0  `[x]` `[P]`
 - **Cubre:** RF-01, RF-02, RF-03, RF-04, RF-05, RF-06, RF-07, RF-17..RF-20, RNF-01, RNF-13
 - **Depende de:** —
 - **Archivos:** `docs/contratos/esp32-backend-v1.md` (nuevo)
@@ -22,7 +22,7 @@
   **marcados SIMULADOS** (copiar los de §3.1). Sección "Cambios" con la entrada 1.0. Nota: el firmware real lo cumplirá en la 006 (hoy habla Serial v1 a 5 Hz).
 - **Hecho cuando:** el archivo existe; `grep -c "presentacion\|muestra\|respuesta\|iniciar\|detener\|tarar" docs/contratos/esp32-backend-v1.md` > 10 y contiene "SIMULADO" y "4001", "4002", "4003".
 
-## T02 — Contrato REST v1.1  `[ ]` `[P]`
+## T02 — Contrato REST v1.1  `[x]` `[P]`
 - **Cubre:** RF-16, RF-27
 - **Depende de:** —
 - **Archivos:** `docs/contratos/rest-v1.md` (modificar)
@@ -32,14 +32,14 @@
   origen `simulado` en las respuestas, públicos mientras rija D-006. Ajustar la frase inicial ("solo cubre salud") por "salud y control de pruebas". Añadir en "Cambios": "1.1 (2026-12-12): aditivo, …".
 - **Hecho cuando:** `git diff docs/contratos/rest-v1.md` no modifica la sección de `GET /health` (solo encabezado, frase inicial y adiciones); el archivo menciona los cuatro recursos y los 8 códigos de error.
 
-## T03 — Migración 0001 (tabla `pruebas`)  `[ ]` `[P]`
+## T03 — Migración 0001 (tabla `pruebas`)  `[x]` `[P]`
 - **Cubre:** RF-26, RF-27, RF-28
 - **Depende de:** —
 - **Archivos:** `backend/migrations/0001_pruebas.sql` (nuevo)
 - **Qué hacer:** copiar literalmente el SQL de plan §3.3 (tabla `pruebas` + índice `pruebas_estado_idx`), con un comentario inicial `-- 0001: registro de la prueba (spec 002)`. Sin `IF NOT EXISTS`, sin transacciones explícitas (`BEGIN/COMMIT`), sin datos.
 - **Hecho cuando:** el archivo existe, `grep -c "CREATE TABLE pruebas" backend/migrations/0001_pruebas.sql` = 1 y no contiene `BEGIN`/`COMMIT`.
 
-## T04 — Tests de mensajes del dispositivo  `[ ]` `[P]`
+## T04 — Tests de mensajes del dispositivo  `[x]` `[P]`
 - **Cubre:** RF-01, RF-02, RF-03, RF-04, RF-18, RNF-11, RNF-13
 - **Depende de:** —
 - **Archivos:** `backend/tests/test_mensajes_dispositivo.py` (nuevo)
@@ -50,7 +50,7 @@
   `parsear_respuesta` (aceptado, rechazado con motivo, terminado, sin `id`); `comando("iniciar","c1","uuid")` == `{"tipo":"iniciar","id":"c1","prueba_id":"uuid"}` y `comando("tarar","c3")` no incluye `prueba_id`.
 - **Hecho cuando:** el archivo existe y `pytest tests/test_mensajes_dispositivo.py --collect-only -q` colecta ≥ 20 tests (fallan hasta T05).
 
-## T05 — Implementar `mensajes_dispositivo` y `errores`  `[ ]`
+## T05 — Implementar `mensajes_dispositivo` y `errores`  `[x]`
 - **Cubre:** RF-01..RF-06, RF-18, RNF-11
 - **Depende de:** T04
 - **Archivos:** `backend/app/domain/mensajes_dispositivo.py` (nuevo), `backend/app/domain/errores.py` (nuevo)
@@ -59,7 +59,7 @@
   `math.isfinite`; `origen` ∈ {real, simulado} y == `origen_declarado`; `prueba_id` parseable con `uuid.UUID`; `contrato_compatible`: `^\d+\.\d+$` y mayor == 1. `decodificar` usa `json.loads` (acepta NaN) y captura `ValueError`. No validar rangos físicos.
 - **Hecho cuando:** `cd backend && .venv/Scripts/python.exe -m pytest tests/test_mensajes_dispositivo.py -q` pasa y `ruff check app tests` sin errores.
 
-## T06 — Tests del seguimiento de prueba  `[ ]` `[P]`
+## T06 — Tests del seguimiento de prueba  `[x]` `[P]`
 - **Cubre:** RF-14, RF-19, RF-20, RNF-01, RNF-11
 - **Depende de:** —
 - **Archivos:** `backend/tests/test_prueba.py` (nuevo)
@@ -70,7 +70,7 @@
   `frecuencia_hz` redondeada a 2 decimales y `estado` como texto (`"activa"`).
 - **Hecho cuando:** el archivo existe y colecta ≥ 9 tests (fallan hasta T07).
 
-## T07 — Implementar `domain/prueba.py`  `[ ]`
+## T07 — Implementar `domain/prueba.py`  `[x]`
 - **Cubre:** RF-14, RF-19, RF-20, RNF-01, RNF-11
 - **Depende de:** T06
 - **Archivos:** `backend/app/domain/prueba.py` (nuevo)
@@ -80,7 +80,7 @@
   Puro: sin I/O ni relojes (los tiempos entran por parámetro).
 - **Hecho cuando:** `pytest tests/test_prueba.py -q` pasa y `ruff check app tests` sin errores.
 
-## T08 — Dobles de prueba y tests del servicio (dispositivo y muestras)  `[ ]`
+## T08 — Dobles de prueba y tests del servicio (dispositivo y muestras)  `[x]`
 - **Cubre:** RF-02, RF-03, RF-17, RF-18, RF-19, RF-23, RF-25, RNF-08, RNF-11
 - **Depende de:** T05, T07
 - **Archivos:** `backend/tests/falsos.py` (nuevo), `backend/tests/test_servicio_dispositivo.py` (nuevo)
@@ -93,7 +93,7 @@
   `estado()["descartadas_sin_prueba"]` +1 y ningún registro en `RepoMemoria`; JSON inválido y `tipo` desconocido → se cuentan (sin excepción); `resumen_descartes()` devuelve texto con el número tras 20 descartes y `None` en la siguiente llamada sin nuevos; con 20 descartes llamar `resumen_descartes()` una vez produce una sola cadena (no 20).
 - **Hecho cuando:** los archivos existen y `pytest tests/test_servicio_dispositivo.py --collect-only -q` colecta ≥ 8 tests (fallan hasta T09).
 
-## T09 — Implementar `ServicioPruebas` (parte 1: dispositivo, muestras, estado)  `[ ]`
+## T09 — Implementar `ServicioPruebas` (parte 1: dispositivo, muestras, estado)  `[x]`
 - **Cubre:** RF-02, RF-03, RF-14, RF-17, RF-18, RF-19, RF-20, RF-21, RF-22, RF-25, RNF-06, RNF-08
 - **Depende de:** T08
 - **Archivos:** `backend/app/acquisition/servicio.py` (nuevo)
@@ -105,7 +105,7 @@
   No importar FastAPI. Muestras: ningún `await`, ninguna escritura a disco ni reenvío (RF-21).
 - **Hecho cuando:** `pytest tests/test_servicio_dispositivo.py -q` pasa y `ruff check app tests` sin errores.
 
-## T10 — Tests del servicio (control de la prueba)  `[ ]`
+## T10 — Tests del servicio (control de la prueba)  `[x]`
 - **Cubre:** RF-05..RF-15, RF-22, RF-23, RF-24, RF-26, RF-27, RNF-03, RNF-04, RNF-11
 - **Depende de:** T09
 - **Archivos:** `backend/tests/test_servicio_pruebas.py` (nuevo)
@@ -121,7 +121,7 @@
   sin dispositivo → `dispositivo_no_conectado`; `auto=None` → `dispositivo_sin_respuesta`. 16) `arrancar()` con un registro `activa` previo en el repo → queda `interrumpida`; con `repo.cerrar_huerfanas` que lanza no propaga la excepción.
 - **Hecho cuando:** el archivo existe y colecta ≥ 16 tests (fallan hasta T11).
 
-## T11 — Implementar `ServicioPruebas` (parte 2: iniciar, detener, temporizador, tarar)  `[ ]`
+## T11 — Implementar `ServicioPruebas` (parte 2: iniciar, detener, temporizador, tarar)  `[x]`
 - **Cubre:** RF-05..RF-15, RF-22, RF-23, RF-24, RF-26, RF-27, RNF-03, RNF-04
 - **Depende de:** T10
 - **Archivos:** `backend/app/acquisition/servicio.py` (modificar)
@@ -140,7 +140,7 @@
   El `fin` de las respuestas es el mismo `datetime` que se pasa a `repo.cerrar`.
 - **Hecho cuando:** `cd backend && .venv/Scripts/python.exe -m pytest -q` pasa completo (config, health, mensajes, prueba, servicio) y `ruff check app tests` sin errores.
 
-## T12 — Tests del ejecutor de migraciones  `[ ]` `[P]`
+## T12 — Tests del ejecutor de migraciones  `[x]` `[P]`
 - **Cubre:** RF-28, RNF-11
 - **Depende de:** —
 - **Archivos:** `backend/tests/test_migraciones.py` (nuevo)
@@ -148,7 +148,7 @@
   (mensaje con el nombre). `pendientes(todas, {"0001_a"})` → solo `0002_b`. `listar` sobre una carpeta vacía → `[]`. Test de que `migraciones.MIGRACIONES_DIR.name == "migrations"` y que contiene `0001_pruebas.sql` (T03).
 - **Hecho cuando:** colecta ≥ 5 tests (fallan hasta T13).
 
-## T13 — Implementar el ejecutor de migraciones  `[ ]`
+## T13 — Implementar el ejecutor de migraciones  `[x]`
 - **Cubre:** RF-28, RNF-10
 - **Depende de:** T12, T03
 - **Archivos:** `backend/app/infra/migraciones.py` (nuevo)
@@ -158,7 +158,7 @@
   Nunca imprimir `settings` ni la excepción original de psycopg.
 - **Hecho cuando:** `pytest tests/test_migraciones.py -q` pasa; `python -m app.infra.migraciones` sin BD local imprime un error de una línea sin credenciales y sale con código 1 (comprobar con `echo $?`).
 
-## T14 — Repositorio PostgreSQL  `[ ]`
+## T14 — Repositorio PostgreSQL  `[x]`
 - **Cubre:** RF-08, RF-12, RF-13, RF-24, RF-26, RF-27, RNF-12
 - **Depende de:** T03, T09
 - **Archivos:** `backend/app/infra/pruebas_repo.py` (nuevo)
@@ -167,7 +167,7 @@
   `cerrar_huerfanas`: `UPDATE pruebas SET estado='interrumpida', fin_en=now() WHERE estado='activa'` → `cursor.rowcount`. Todo con parámetros `%s` (nunca f-strings en SQL). No capturar excepciones aquí (las trata el servicio). No loguear credenciales.
 - **Hecho cuando:** `python -m py_compile app/infra/pruebas_repo.py` y `ruff check app tests` pasan; (la prueba contra PostgreSQL real la hace F09/F13/F31 de T31).
 
-## T15 — Tests de la API REST de pruebas  `[ ]`
+## T15 — Tests de la API REST de pruebas  `[x]`
 - **Cubre:** RF-08..RF-16, RF-27, RNF-11
 - **Depende de:** T11
 - **Archivos:** `backend/tests/conftest.py` (modificar: añadir al final), `backend/tests/test_api_pruebas.py` (nuevo)
@@ -178,7 +178,7 @@
   el cuerpo de error siempre tiene la forma `{"error":{"codigo","mensaje"}}`; `GET /health` sigue devolviendo las tres claves (monkeypatch de `db_checks` como en `test_health.py`).
 - **Hecho cuando:** el archivo existe y colecta ≥ 14 tests (fallan hasta T16).
 
-## T16 — Implementar la API REST de pruebas  `[ ]`
+## T16 — Implementar la API REST de pruebas  `[x]`
 - **Cubre:** RF-08..RF-16, RF-27, RNF-02
 - **Depende de:** T15
 - **Archivos:** `backend/app/api/pruebas.py` (nuevo), `backend/app/main.py` (modificar)
@@ -187,7 +187,7 @@
   En `main.py` (cambios mínimos): `app.include_router(pruebas.router)` y un `@app.exception_handler(ErrorDominio)` que devuelva `JSONResponse(status_code=e.status, content={"error": {"codigo", "mensaje", + "prueba_id" solo si no es None}})`. No tocar el resto de `main.py`.
 - **Hecho cuando:** `pytest tests/test_api_pruebas.py -q` pasa, `pytest -q` completo pasa y `ruff check app tests` sin errores.
 
-## T17 — Tests del WebSocket del dispositivo  `[ ]` `[P]`
+## T17 — Tests del WebSocket del dispositivo  `[x]` `[P]`
 - **Cubre:** RF-02, RF-03, RF-17, RF-18, RF-25, RNF-11
 - **Depende de:** T11
 - **Archivos:** `backend/tests/test_ws_dispositivo.py` (nuevo)
@@ -196,7 +196,7 @@
   segunda conexión con otra ya presentada → cierre 4002 y la primera sigue conectada (estado); al cerrar el WS el estado vuelve a "no conectado"; enviar una muestra sin prueba activa → `descartadas_sin_prueba == 1` en `GET /estado`; un texto no JSON no cierra la conexión.
 - **Hecho cuando:** el archivo existe y colecta ≥ 6 tests (fallan hasta T18).
 
-## T18 — Implementar el WebSocket del dispositivo  `[ ]`
+## T18 — Implementar el WebSocket del dispositivo  `[x]`
 - **Cubre:** RF-02, RF-03, RF-07, RF-17, RF-25, RNF-05, RNF-06
 - **Depende de:** T17
 - **Archivos:** `backend/app/ws/dispositivo.py` (nuevo), `backend/app/main.py` (modificar)
@@ -206,7 +206,7 @@
   El servicio sale de `ws.app.state.servicio`. En `main.py` solo añadir `app.include_router(dispositivo.router)` (junto a los existentes). `/ws/stream` no se toca.
 - **Hecho cuando:** `pytest tests/test_ws_dispositivo.py -q` pasa, `pytest -q` completo pasa y `ruff check app tests` sin errores.
 
-## T19 — `lifespan`, servicio real y log agregado  `[ ]`
+## T19 — `lifespan`, servicio real y log agregado  `[x]`
 - **Cubre:** RF-22, RF-24, RNF-08
 - **Depende de:** T14, T16, T18
 - **Archivos:** `backend/app/main.py` (modificar)
@@ -214,14 +214,14 @@
   una tarea de fondo que cada 10 s llame `servicio.resumen_descartes()` y, si devuelve texto, lo registre con `logger.warning`; cancelar ambas tareas al cerrar. Pasar `lifespan=lifespan` a `FastAPI(...)`. No cambiar CORS ni routers.
 - **Hecho cuando:** `pytest -q` pasa completo (los `with TestClient` ejecutan el lifespan con el servicio en memoria de la fixture; no debe aparecer ningún intento de conexión a PostgreSQL ni tardar > 5 s) y `ruff check app tests` sin errores.
 
-## T20 — Dockerfile: ping del WebSocket  `[ ]` `[P]`
+## T20 — Dockerfile: ping del WebSocket  `[x]` `[P]`
 - **Cubre:** RF-23, RNF-05
 - **Depende de:** —
 - **Archivos:** `backend/Dockerfile` (modificar)
 - **Qué hacer:** en el `CMD` añadir `"--ws-ping-interval", "2", "--ws-ping-timeout", "2"` tras `"--reload"` y un comentario en español (detección de caída del dispositivo en ≤ 4 s, RNF-05). No tocar nada más.
 - **Hecho cuando:** `grep -n "ws-ping" backend/Dockerfile` muestra las dos opciones y `grep -n latest backend/Dockerfile` sin resultados.
 
-## T21 — `docker-compose.yml`: migraciones y simulador opcional  `[ ]`
+## T21 — `docker-compose.yml`: migraciones y simulador opcional  `[x]`
 - **Cubre:** RF-28, RF-32, RNF-10, RNF-12
 - **Depende de:** T13, T20, T22
 - **Archivos:** `docker-compose.yml` (modificar)
@@ -232,7 +232,7 @@
 - **Hecho cuando:** `python -c "import yaml; d=yaml.safe_load(open('docker-compose.yml')); assert 'migraciones' in d['services'] and d['services']['simulador']['profiles']==['simulador']; assert 'ports' not in d['services']['postgres'] and 'ports' not in d['services']['mongo']"` (con el Python del venv; PyYAML está en `requirements.txt`) no falla; `grep -in latest docker-compose.yml` sin resultados.
   (`docker compose config -q` lo ejecuta la verificación I01 en T31.)
 
-## T22 — Simulador del ESP32 (núcleo)  `[ ]`
+## T22 — Simulador del ESP32 (núcleo)  `[x]`
 - **Cubre:** RF-02, RF-04, RF-05, RF-06, RF-07, RF-29, RF-30, RF-32, RNF-01, RNF-13
 - **Depende de:** T01
 - **Archivos:** `scripts/simulador_esp32.py` (nuevo; la carpeta `scripts/` no existe)
@@ -242,7 +242,7 @@
   Al cerrarse la conexión (normal o por el backend) guardar `cierre` (código y motivo de `ConnectionClosed`) y activar `terminado`; la tarea de muestras se cancela. No reconecta. No lee variables de entorno ni `.env`. Contadores en `enviadas` (claves: `validas, invalidas, saltadas, duplicadas, fuera_de_orden, sin_prueba`).
 - **Hecho cuando:** `python -m py_compile scripts/simulador_esp32.py`, `python scripts/simulador_esp32.py --ayuda` equivalente (`--help`) imprime los argumentos sin conectar, y `ruff check --config backend/pyproject.toml scripts/simulador_esp32.py` sin errores.
 
-## T23 — Simulador: modos de fallo  `[ ]`
+## T23 — Simulador: modos de fallo  `[x]`
 - **Cubre:** RF-03, RF-06, RF-11, RF-17, RF-18, RF-19, RF-23, RF-31, RNF-01
 - **Depende de:** T22
 - **Archivos:** `scripts/simulador_esp32.py` (modificar)
@@ -252,7 +252,7 @@
   `no_responde` (ignora todos los comandos, no responde ni envía muestras). Validar que `--modo` ∈ `MODOS` (error claro si no). Cada mensaje de presentación y de muestra lleva `origen:"simulado"`.
 - **Hecho cuando:** `py_compile` y `ruff check --config backend/pyproject.toml scripts` sin errores; `python scripts/simulador_esp32.py --url ws://127.0.0.1:1/x --modo inexistente` termina con error de argumento sin traza de conexión. (El comportamiento contra el backend lo comprueban F05..F32 en T31.)
 
-## T24 — Núcleo de la verificación  `[ ]`
+## T24 — Núcleo de la verificación  `[x]`
 - **Cubre:** RF-33, RF-36, RNF-07, RNF-09
 - **Depende de:** T22
 - **Archivos:** `scripts/verificacion/__init__.py` (vacío), `scripts/verificacion/nucleo.py` (nuevo)
@@ -268,7 +268,7 @@
   `ws_url() -> str` (`ws://127.0.0.1:<puerto de base_url>/ws/dispositivo`); `async def http_a(...)` = `await asyncio.to_thread(http, ...)`. Importar el simulador con `sys.path.insert(0, str(RAIZ / "scripts"))` y `from simulador_esp32 import Simulador`.
 - **Hecho cuando:** `python -m py_compile scripts/verificacion/nucleo.py` y `ruff check --config backend/pyproject.toml scripts` sin errores; `python -c "import sys; sys.path.insert(0,'scripts'); from verificacion import nucleo; t=nucleo.Tabla(); t.registrar('X','prueba','RF-00',True); t.imprimir()"` imprime una fila PASA sin tocar Docker.
 
-## T25 — Verificación: grupo de infraestructura (T16 de la 001)  `[ ]`
+## T25 — Verificación: grupo de infraestructura (T16 de la 001)  `[x]`
 - **Cubre:** RF-34, RF-36 (y los RF/RNF de la 001 de la tabla I01..I12 del plan §4.1)
 - **Depende de:** T24
 - **Archivos:** `scripts/verificacion/grupo_infra.py` (nuevo)
@@ -281,7 +281,7 @@
   Cada comprobación que detenga servicios debe reiniciarlos en `finally` (el entorno debe quedar sano aunque falle).
 - **Hecho cuando:** `py_compile` y `ruff check --config backend/pyproject.toml scripts` sin errores; `grep -n "down" scripts/verificacion/grupo_infra.py` no contiene `-v`; (ejecución real en T31).
 
-## T26 — Verificación: flujo A (conexión, control y ciclo de vida)  `[ ]`
+## T26 — Verificación: flujo A (conexión, control y ciclo de vida)  `[x]`
 - **Cubre:** RF-02, RF-03, RF-05, RF-08..RF-10, RF-12..RF-16, RF-26..RF-28, RF-35, RNF-01..RNF-03, RNF-06
 - **Depende de:** T24, T23
 - **Archivos:** `scripts/verificacion/grupo_flujo_a.py` (nuevo)
@@ -295,7 +295,7 @@
   Reglas: cada escenario termina deteniendo la prueba activa que haya creado (`POST detener` en `finally`) y cancelando su simulador.
 - **Hecho cuando:** `py_compile` y `ruff check --config backend/pyproject.toml scripts` sin errores; el archivo define exactamente las funciones de las 17 filas (comprobar con `grep -c "comprobar(" scripts/verificacion/grupo_flujo_a.py` ≥ 17).
 
-## T27 — Verificación: flujo B (recepción de muestras)  `[ ]`
+## T27 — Verificación: flujo B (recepción de muestras)  `[x]`
 - **Cubre:** RF-07, RF-17, RF-18, RF-19, RF-20, RF-21, RF-35, RNF-08
 - **Depende de:** T24, T23
 - **Archivos:** `scripts/verificacion/grupo_flujo_b.py` (nuevo)
@@ -307,7 +307,7 @@
   F34: el simulador envía además un mensaje de `tipo` desconocido por su socket (exponer en `Simulador` un método `async enviar_crudo(texto)` si no existe; añadirlo en esta tarea si falta) y la conexión sigue abierta (estado conectado tras 1 s); y ninguna respuesta de `/estado` de este grupo contiene secretos.
 - **Hecho cuando:** `py_compile` y `ruff check --config backend/pyproject.toml scripts` sin errores; `grep -c "comprobar(" scripts/verificacion/grupo_flujo_b.py` ≥ 8.
 
-## T28 — Verificación: flujo C (fallos y recuperación)  `[ ]`
+## T28 — Verificación: flujo C (fallos y recuperación)  `[x]`
 - **Cubre:** RF-06, RF-09, RF-11, RF-22, RF-23, RF-24, RF-25, RF-32, RF-35, RNF-04, RNF-05
 - **Depende de:** T24, T23, T21
 - **Archivos:** `scripts/verificacion/grupo_flujo_c.py` (nuevo)
@@ -320,7 +320,7 @@
   Todo `finally` restaura PG/Mongo/backend/simulador.
 - **Hecho cuando:** `py_compile` y `ruff check --config backend/pyproject.toml scripts` sin errores; `grep -n "down" scripts/verificacion/grupo_flujo_c.py` sin `-v`; `grep -c "comprobar(" scripts/verificacion/grupo_flujo_c.py` ≥ 9.
 
-## T29 — Orquestador `verificar_entorno.py`  `[ ]`
+## T29 — Orquestador `verificar_entorno.py`  `[x]`
 - **Cubre:** RF-33, RF-35, RF-36, RF-37, RNF-07, RNF-09
 - **Depende de:** T25, T26, T27, T28
 - **Archivos:** `scripts/verificar_entorno.py` (nuevo)
@@ -329,7 +329,7 @@
   (3) registrar **F36** (hash de `.env` y `git status --porcelain` iguales que antes; la salida no contiene secretos), **F37** (`/health` ok, `num_registros()==n_antes`, md5 de los registros previos iguales, el servicio `simulador` no está en `docker ps`) y **T** (duración total ≤ 600 s). (4) `tabla.imprimir()`; devolver 0 solo si `tabla.todo_ok()`. Nunca `down -v`; nunca imprimir `.env`. `if __name__ == "__main__": raise SystemExit(main())`. Imprimir al inicio una línea indicando que usa datos SIMULADOS y que no borra volúmenes.
 - **Hecho cuando:** `python -m py_compile scripts/verificar_entorno.py` y `ruff check --config backend/pyproject.toml scripts` sin errores; `python scripts/verificar_entorno.py --help` imprime la ayuda sin ejecutar Docker; `grep -n -- "-v" scripts/verificar_entorno.py scripts/verificacion/*.py` no muestra `down ... -v`.
 
-## T30 — README: simulador, verificación y migraciones  `[ ]`
+## T30 — README: simulador, verificación y migraciones  `[x]`
 - **Cubre:** RF-28, RF-32, RF-38
 - **Depende de:** T21, T29
 - **Archivos:** `README.md` (añadir secciones, no reescribir el resto)

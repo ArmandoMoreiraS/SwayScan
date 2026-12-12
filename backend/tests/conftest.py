@@ -8,3 +8,20 @@ os.environ.setdefault("POSTGRES_DB", "d")
 os.environ.setdefault("MONGO_USER", "u")
 os.environ.setdefault("MONGO_PASSWORD", "m-test")
 os.environ.setdefault("MONGO_DB", "d")
+
+
+# Fixture autouse (002 T15): instala un `ServicioPruebas` en memoria en la app. Así el `lifespan`
+# no crea `RepoPostgres` y ningún test de API/WS toca PostgreSQL real.
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def servicio_en_memoria():
+    from falsos import RepoMemoria
+
+    from app.acquisition.servicio import ServicioPruebas
+    from app.main import app
+
+    servicio = ServicioPruebas(RepoMemoria())
+    app.state.servicio = servicio
+    return servicio
