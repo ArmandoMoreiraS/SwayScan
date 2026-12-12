@@ -7,6 +7,7 @@ venv/
 # Secretos
 .env
 .env.*
+!.env.example
 
 # Configuración local de Claude Code (personal, no se comparte)
 .claude/settings.local.json
@@ -25,3 +26,5 @@ backend/.pytest_cache/
 backend/.ruff_cache/
 backend/.env
 *.egg-info/
+*.csv
+circuito/

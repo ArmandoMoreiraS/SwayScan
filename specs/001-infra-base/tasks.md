@@ -21,7 +21,7 @@
      y que `CORS_ORIGINS` debe incluir el origen del frontend (formato JSON).
 - **Hecho cuando:** `git check-ignore -v .env.example` no imprime nada (código de salida 1); `git check-ignore -v .env` sí lo ignora; `git status --short` muestra `.env.example` como nuevo y `.gitignore` conserva sus líneas `*.csv` y `circuito/` (`git diff .gitignore` muestra solo `!.env.example` además de los cambios previos de la persona).
 
-## T02 — Contrato REST v1 (salud)  `[ ]` `[P]`
+## T02 — Contrato REST v1 (salud)  `[x]` `[P]`
 - **Cubre:** RF-06, RF-07
 - **Depende de:** —
 - **Archivos:** `docs/contratos/rest-v1.md` (nuevo; la carpeta `docs/contratos/` no existe todavía)
@@ -31,7 +31,7 @@
   Añadir sección "Cambios" con la entrada v1.0.
 - **Hecho cuando:** el archivo existe y contiene los tres ejemplos de campos exactos (`estado`, `postgres`, `mongo`) y los valores `disponible`/`no_disponible`/`ok`/`degradado`.
 
-## T03 — Dependencias de BD en el backend  `[ ]` `[P]`
+## T03 — Dependencias de BD en el backend  `[x]` `[P]`
 - **Cubre:** RF-06, RF-15
 - **Depende de:** —
 - **Archivos:** `backend/pyproject.toml`, `backend/requirements.txt`
@@ -40,7 +40,7 @@
   `psycopg-binary`, `pymongo` y `dnspython` (si se instaló) y añadir esas líneas `nombre==versión` a `backend/requirements.txt` en orden alfabético con el resto (no reescribir las existentes).
 - **Hecho cuando:** `backend/.venv/Scripts/python.exe -c "import psycopg, pymongo"` no falla y `requirements.txt` contiene `psycopg==`, `psycopg-binary==` y `pymongo==`.
 
-## T04 — Settings con variables de BD  `[ ]`
+## T04 — Settings con variables de BD  `[x]`
 - **Cubre:** RF-02, RF-04, RNF-06
 - **Depende de:** —
 - **Archivos:** `backend/app/config.py`
@@ -51,7 +51,7 @@
 - **Hecho cuando:** con las seis variables obligatorias definidas en el entorno, `cd backend && python -c "from app.config import settings; print(settings.postgres_host)"` imprime `localhost`;
   sin ellas, falla con `ValidationError` que menciona `postgres_password` (el nombre del campo, no un valor).
 
-## T05 — Tests de configuración (conftest + test_config)  `[ ]`
+## T05 — Tests de configuración (conftest + test_config)  `[x]`
 - **Cubre:** RF-04, RNF-06
 - **Depende de:** T04
 - **Archivos:** `backend/tests/conftest.py` (nuevo), `backend/tests/test_config.py` (nuevo)
@@ -63,7 +63,7 @@
      Test `test_valores_por_defecto`: con las variables de conftest, `Settings(_env_file=None)` tiene `postgres_host == "localhost"` y `mongo_port == 27017`.
 - **Hecho cuando:** `cd backend && python -m pytest tests/test_config.py -q` pasa (2 tests).
 
-## T06 — Tests de salud (escritos antes de la implementación)  `[ ]`
+## T06 — Tests de salud (escritos antes de la implementación)  `[x]`
 - **Cubre:** RF-06, RF-07, RF-08, RNF-02, RNF-03, RNF-06
 - **Depende de:** T05
 - **Archivos:** `backend/tests/test_health.py` (reescribir; hoy espera `{"status": "ok"}`)
@@ -80,7 +80,7 @@
   Estos tests fallan hasta completar T07–T08 (es lo esperado).
 - **Hecho cuando:** el archivo existe y `python -m pytest tests/test_health.py -q` colecta 8 tests (fallan por falta de `app.infra`; se verifica en T08).
 
-## T07 — Comprobaciones de BD  `[ ]`
+## T07 — Comprobaciones de BD  `[x]`
 - **Cubre:** RF-06, RF-07, RF-08, RNF-03, RNF-06
 - **Depende de:** T03, T04
 - **Archivos:** `backend/app/infra/__init__.py` (vacío), `backend/app/infra/db_checks.py` (nuevo)
@@ -92,7 +92,7 @@
   Usar argumentos con nombre (no URL con contraseña). No registrar en logs ni imprimir la excepción ni credenciales.
 - **Hecho cuando:** `cd backend && python -c "from app.infra import db_checks; from app.config import settings; print(db_checks.check_postgres(settings), db_checks.check_mongo(settings))"` (con variables de prueba y sin BD local) imprime `False False` en ≲ 5 s sin traza ni credenciales.
 
-## T08 — Endpoint `/health`  `[ ]`
+## T08 — Endpoint `/health`  `[x]`
 - **Cubre:** RF-06, RF-07, RF-08, RF-14, RNF-02, RNF-03
 - **Depende de:** T06, T07
 - **Archivos:** `backend/app/api/health.py`
@@ -103,7 +103,7 @@
   (`ok` solo si ambas True). No importar `serial_reader` ni abrir puertos serie (RF-14).
 - **Hecho cuando:** `cd backend && python -m pytest -q` pasa completo (config + health, incluido el test del check colgado) y `ruff check app tests` sin errores.
 
-## T09 — Tests del servicio de salud (frontend)  `[ ]` `[P]`
+## T09 — Tests del servicio de salud (frontend)  `[x]` `[P]`
 - **Cubre:** RF-10, RF-02
 - **Depende de:** —
 - **Archivos:** `frontend/src/app/core/services/health.service.spec.ts` (nuevo)
@@ -114,7 +114,7 @@
   4) respuesta degradada (`mongo:"no_disponible"`) se transmite tal cual en `salud`.
 - **Hecho cuando:** el archivo existe (los tests fallarán hasta T10; se verifica allí).
 
-## T10 — `HealthService`  `[ ]`
+## T10 — `HealthService`  `[x]`
 - **Cubre:** RF-10, RF-02
 - **Depende de:** T09
 - **Archivos:** `frontend/src/app/core/services/health.service.ts` (nuevo), `frontend/src/app/app.config.ts`
@@ -124,7 +124,7 @@
   En `app.config.ts` añadir `provideHttpClient()` a `providers` (importar de `@angular/common/http`).
 - **Hecho cuando:** `cd frontend && npx ng test --no-watch` pasa los 4 tests de `health.service.spec.ts`.
 
-## T11 — Componente raíz con estado del backend  `[ ]`
+## T11 — Componente raíz con estado del backend  `[x]`
 - **Cubre:** RF-09, RF-10
 - **Depende de:** T10
 - **Archivos:** `frontend/src/app/app.ts`, `app.html`, `app.scss`, `app.spec.ts`
@@ -137,7 +137,7 @@
   y compruebe que el texto contiene "SwayScan" y que (tras responder `config.json` y `/health` simulados con `HttpTestingController`) aparece "PostgreSQL: disponible" y, con `mongo:"no_disponible"`, "MongoDB: no disponible"; y otro con error de red que muestra "no alcanzable".
 - **Hecho cuando:** `cd frontend && npx ng test --no-watch` pasa todos los tests y `npm run build` termina sin errores.
 
-## T12 — Entrypoint y Dockerfile del frontend  `[ ]` `[P]`
+## T12 — Entrypoint y Dockerfile del frontend  `[x]` `[P]`
 - **Cubre:** RF-02, RF-09, RNF-05
 - **Depende de:** —
 - **Archivos:** `frontend/Dockerfile`, `frontend/docker-entrypoint.sh`, `frontend/.dockerignore`, `frontend/.gitignore`
@@ -150,7 +150,7 @@
   - `frontend/.gitignore`: añadir al final la línea `/public/config.json`.
 - **Hecho cuando:** `git check-ignore frontend/public/config.json` lo ignora; `file frontend/docker-entrypoint.sh` (o `grep -c $'\r'`) confirma que no tiene `\r`; `sh -n frontend/docker-entrypoint.sh` sin errores. (El arranque real se verifica en T16.)
 
-## T13 — Dockerfile del backend  `[ ]` `[P]`
+## T13 — Dockerfile del backend  `[x]` `[P]`
 - **Cubre:** RF-01, RF-14, RNF-05
 - **Depende de:** T03
 - **Archivos:** `backend/Dockerfile`, `backend/.dockerignore`
@@ -160,7 +160,7 @@
   - `.dockerignore`: `.venv`, `__pycache__`, `.pytest_cache`, `.ruff_cache`, `.env`, `*.egg-info`.
 - **Hecho cuando:** los archivos existen; `grep -n "latest" backend/Dockerfile` sin resultados. (La construcción real se verifica en T16.)
 
-## T14 — `docker-compose.yml`  `[ ]`
+## T14 — `docker-compose.yml`  `[x]`
 - **Cubre:** RF-01, RF-02, RF-04, RF-05, RF-11, RF-12, RF-14, RNF-05, RNF-08
 - **Depende de:** T01, T12, T13
 - **Archivos:** `docker-compose.yml` (raíz)
@@ -179,7 +179,7 @@
 - **Hecho cuando (estático):** `grep -n "ports:" -A1 docker-compose.yml` muestra `127.0.0.1:` en cada puerto publicado y solo en `backend` y `frontend`; ningún `ports:` bajo `postgres`/`mongo`; `grep -in latest docker-compose.yml` sin resultados;
   `python -c "import yaml; yaml.safe_load(open('docker-compose.yml'))"` (PyYAML está en el venv) no falla. (`docker compose config` lo ejecuta la persona en T16.)
 
-## T15 — README: entorno con Docker  `[ ]`
+## T15 — README: entorno con Docker  `[x]`
 - **Cubre:** RF-13, RF-12, RF-15
 - **Depende de:** T14
 - **Archivos:** `README.md` (raíz; añadir sección, no reescribir el resto)
