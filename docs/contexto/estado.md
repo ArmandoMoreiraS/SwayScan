@@ -5,8 +5,8 @@
 
 - **Última actualización:** 2026-12-12
 - **Feature activa:** 002 adquisicion-control
-- **Fase:** spec 002 aprobada
-- **Siguiente paso:** `/planificar 002`.
+- **Fase:** plan 002 aprobado (D-008)
+- **Siguiente paso:** `/implementar 002` (T01–T30; T31 con la persona).
 - **Entorno:** levantado con `docker compose up -d --build` (2026-12-12). Disco C muy justo (~6 GB libres antes del build).
 - **Hoja de ruta:** 001 infra-base → 002 adquisicion-control (+ simulador) → 003 calculo-cop → 004 plotter-cop → 005 persistencia-series → 006 firmware-wifi-ws. Después: login/roles, proxy TLS (ver D-006).
 
@@ -26,7 +26,7 @@
 | NNN | Título | Estado |
 |---|---|---|
 | 001 | Infraestructura base (compose, Postgres, Mongo, salud) | Implementada (2026-12-12) |
-| 002 | Adquisición y control (contrato ESP32↔backend, REST, simulador, verificación e2e) | Aprobada (2026-12-12) |
+| 002 | Adquisición y control (contrato ESP32↔backend, REST, simulador, verificación e2e) | Plan aprobado (2026-12-12) |
 
 ## Verificación T16 (spec 001) — 2026-12-12, parcial (Claude)
 - ✅ #1 `docker compose config`: sin errores.

@@ -11,6 +11,28 @@ Formato:
 
 ---
 
+## D-008 — Decisiones técnicas del plan de la spec 002 (adquisicion-control)  (2026-12-12 · Aceptada)
+**Contexto:** plan de `specs/002-adquisicion-control/plan.md` §6.
+**Decisión:**
+1. Migraciones: SQL plano numerado en `backend/migrations/` + ejecutor propio (`python -m app.infra.migraciones`,
+   tabla `schema_migraciones`, bloqueo consultivo, una transacción por archivo). Sin Alembic (no hay ORM; YAGNI).
+2. Acceso a PostgreSQL: `psycopg 3` síncrono, una conexión por operación vía `asyncio.to_thread`, sin ORM;
+   UUID generado por PostgreSQL (`gen_random_uuid()`).
+3. Migraciones al levantar compose: servicio de un solo uso `migraciones`; `backend` depende de él con
+   `service_completed_successfully`. Misma imagen que el backend.
+4. Contrato ESP32↔backend v1.0: WebSocket `/ws/dispositivo`, mensajes JSON con campo `tipo`
+   (`presentacion`, `muestra`, `respuesta`; comandos `iniciar`, `detener`, `tarar` con `id`), `celdas_kg {C1..C4}`,
+   versión `"MAYOR.MENOR"`; cierres 4001 (versión incompatible), 4002 (dispositivo ya conectado), 4003 (presentación inválida).
+5. Estado de la prueba en memoria: un único `ServicioPruebas` en `app.state`, una sola prueba activa.
+6. REST v1.1: `POST /pruebas`, `POST /pruebas/{id}/detener`, `POST /dispositivo/tarar`, `GET /estado`; errores
+   `{"error":{"codigo","mensaje","prueba_id?"}}`; 409 conflictos, 502/504 fallos del dispositivo, 503 PostgreSQL.
+7. Simulador y verificación en `scripts/`, fuera de la imagen; simulador como servicio de compose con
+   `profiles: ["simulador"]`.
+8. Única vía de verificación E2E: `python scripts/verificar_entorno.py` (autorizada por la persona); los agentes no
+   usan `curl` ni `docker compose config` sin `-q` (imprime secretos).
+**Consecuencias:** la detección de desconexión depende del ping de WebSocket de uvicorn; `--reload` corta la conexión
+del simulador; si PostgreSQL cae al cerrar una prueba, el registro queda `activa` hasta el siguiente arranque.
+
 ## D-007 — Decisiones técnicas del plan de la spec 001 (infra-base)  (2026-12-12 · Aceptada)
 **Contexto:** plan de `specs/001-infra-base/plan.md` §6.
 **Decisión:**
