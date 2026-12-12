@@ -7,7 +7,7 @@
 - Docker no está instalado para el agente: las tareas no ejecutan `docker`. La verificación con Docker está en T16 (la hace la persona).
 - Orden: contratos/config (T01–T05) → tests (T06) → implementación backend (T07–T08) → frontend (T09–T12) → contenedores (T13–T15) → verificación (T16).
 
-## T01 — `.env.example` y excepción en `.gitignore`  `[ ]` `[P]`
+## T01 — `.env.example` y excepción en `.gitignore`  `[x]` `[P]`
 - **Cubre:** RF-02, RF-03
 - **Depende de:** —
 - **Archivos:** `.gitignore` (raíz), `.env.example` (raíz, nuevo)
