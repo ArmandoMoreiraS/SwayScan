@@ -8,7 +8,8 @@ from app.infra import db_checks
 router = APIRouter()
 
 # Tiempo máximo por comprobación de BD; el endpoint nunca espera más que esto.
-TIMEOUT_S: float = 3.0
+# 2.5 s deja margen para que la respuesta completa llegue en ≤ 3 s (RNF-03 de la 001).
+TIMEOUT_S: float = 2.5
 
 
 async def _comprobar(fn, *args) -> bool:

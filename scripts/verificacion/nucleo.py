@@ -15,7 +15,7 @@ Reglas de seguridad:
 
 import asyncio
 import contextlib
-import http.client
+import http.client as http_client  # alias: la función `http()` de este módulo tapa el nombre `http`
 import json
 import os
 import re
@@ -268,7 +268,7 @@ def peticion(metodo: str, url: str, cuerpo=None, timeout: float = 10) -> tuple[i
     except urllib.error.HTTPError as ex:
         estado = ex.code
         bruto = ex.read()
-    except (urllib.error.URLError, http.client.HTTPException, OSError):
+    except (urllib.error.URLError, http_client.HTTPException, OSError):
         return 0, "sin conexión", time.monotonic() - inicio
     segundos = time.monotonic() - inicio
     texto = bruto.decode("utf-8", errors="replace")

@@ -338,7 +338,7 @@
   **Control de pruebas por REST** (enlaces a `docs/contratos/rest-v1.md` y `esp32-backend-v1.md`); **Verificación automática** (`python scripts/verificar_entorno.py`, qué hace, ≤ 10 min, deja el entorno sano, no borra volúmenes, no imprime secretos, qué filas I01..I12/F01..F37 comprueba y que **quedan manuales**: consola del navegador, indicación visual, recarga en caliente, acceso remoto, clon limpio, Linux, volumen vacío).
 - **Hecho cuando:** el README contiene literalmente `python scripts/verificar_entorno.py`, `--profile simulador` y `python -m app.infra.migraciones`.
 
-## T31 — Verificación E2E con Docker (persona + agente principal)  `[ ]`
+## T31 — Verificación E2E con Docker (persona + agente principal)  `[x]`
 - **Cubre:** RF-01..RF-38 (comprobables), RNF-01..RNF-13
 - **Depende de:** T01–T30
 - **Archivos:** ninguno (el resultado se anota en `docs/contexto/estado.md`)

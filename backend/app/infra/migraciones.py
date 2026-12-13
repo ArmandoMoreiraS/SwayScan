@@ -97,6 +97,10 @@ def main() -> int:
         from app.config import settings
 
         aplicadas = aplicar(settings)
+    except RuntimeError as error:
+        # Mensaje propio de `aplicar`: solo versión y tipo de error, sin SQL ni credenciales (RF-28)
+        print(f"Error al aplicar migraciones: {error}", file=sys.stderr)
+        return 1
     except Exception as error:  # noqa: BLE001 - solo se muestra un mensaje seguro
         print(
             f"Error al aplicar migraciones ({type(error).__name__}). "
