@@ -76,7 +76,9 @@ class ConexionFalsa:
 
     Si `servicio` está definido y `auto` no es None, responde a cada comando llamando a
     `servicio.procesar_mensaje` (como haría el dispositivo). `auto` puede ser `"aceptado"`,
-    `"rechazado"` (con `motivo`) o `None` (no responde). El `tarar` siempre responde `"terminado"`.
+    `"rechazado"` (con `motivo`) o `None` (no responde). El `tarar` responde `tara_resultado`
+    (por defecto `"terminado"`); si es `"terminado"` y `tara_con_vacio`, añade el vacío crudo
+    y las `lecturas` pedidas (`msg.get("lecturas", 1)`).
     """
 
     def __init__(self, auto: str | None = "aceptado"):
@@ -84,17 +86,30 @@ class ConexionFalsa:
         self.cerrada: tuple | None = None
         self.servicio = None
         self.auto = auto
+        self.tara_resultado: str = "terminado"
+        self.tara_con_vacio: bool = True
 
     async def enviar_json(self, msg: dict) -> None:
         self.enviados.append(msg)
         if self.servicio is not None and self.auto is not None:
-            respuesta = {
-                "tipo": "respuesta",
-                "id": msg["id"],
-                "resultado": "terminado" if msg["tipo"] == "tarar" else self.auto,
-            }
-            if self.auto == "rechazado":
-                respuesta["motivo"] = "x"
+            if msg["tipo"] == "tarar":
+                respuesta = {
+                    "tipo": "respuesta",
+                    "id": msg["id"],
+                    "resultado": self.tara_resultado,
+                }
+                if self.tara_resultado == "terminado" and self.tara_con_vacio:
+                    respuesta["vacio_crudo"] = {
+                        "C1": 120000.4,
+                        "C2": -84999.6,
+                        "C3": 40000.2,
+                        "C4": -15000.1,
+                    }
+                    respuesta["lecturas"] = msg.get("lecturas", 1)
+            else:
+                respuesta = {"tipo": "respuesta", "id": msg["id"], "resultado": self.auto}
+                if self.auto == "rechazado":
+                    respuesta["motivo"] = "x"
             self.servicio.procesar_mensaje(json.dumps(respuesta))
 
     async def cerrar(self, codigo: int, motivo: str) -> None:
@@ -102,17 +117,16 @@ class ConexionFalsa:
 
 
 def presentacion(origen: str = "simulado", contrato: str = "1.0") -> Presentacion:
-    """Presentación de un dispositivo de prueba (firmware y calibración simulados)."""
+    """Presentación de un dispositivo de prueba (firmware simulado, sin calibración)."""
     return Presentacion(
         contrato=contrato,
         firmware="simulador-0.1",
         origen=origen,
-        calibracion="SIMULADO",
     )
 
 
 def muestra_json(prueba_id: str, seq: int, t_ms: int = 0, origen: str = "simulado") -> str:
-    """Trama `muestra` del contrato v1.0 con pesos constantes de 1 kg por celda."""
+    """Trama `muestra` del contrato v1.0 con enteros crudos constantes en las 4 celdas."""
     return json.dumps(
         {
             "tipo": "muestra",
@@ -120,6 +134,6 @@ def muestra_json(prueba_id: str, seq: int, t_ms: int = 0, origen: str = "simulad
             "seq": seq,
             "t_ms": t_ms,
             "origen": origen,
-            "celdas_kg": {"C1": 1.0, "C2": 1.0, "C3": 1.0, "C4": 1.0},
+            "celdas_crudo": {"C1": 1000, "C2": -1000, "C3": 2000, "C4": -2000},
         }
     )

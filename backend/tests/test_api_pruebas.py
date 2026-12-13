@@ -36,14 +36,23 @@ def test_estado_sin_dispositivo(servicio_en_memoria):
     assert r.status_code == 200
     datos = r.json()
     assert set(datos) == {"dispositivo", "prueba_activa", "descartadas_sin_prueba"}
+    assert set(datos["dispositivo"]) == {
+        "conectado",
+        "firmware",
+        "origen",
+        "contrato",
+        "conectado_desde",
+        "ultima_tara",
+        "ultimo_vacio",
+    }
     assert datos["dispositivo"] == {
         "conectado": False,
         "firmware": None,
         "origen": None,
-        "calibracion": None,
         "contrato": None,
         "conectado_desde": None,
         "ultima_tara": None,
+        "ultimo_vacio": None,
     }
     assert datos["prueba_activa"] is None
     assert datos["descartadas_sin_prueba"] == 0
@@ -57,7 +66,7 @@ def test_estado_con_dispositivo(servicio_en_memoria):
     assert dispositivo["conectado"] is True
     assert dispositivo["firmware"] == "simulador-0.1"
     assert dispositivo["origen"] == "simulado"
-    assert dispositivo["calibracion"] == "SIMULADO"
+    assert "calibracion" not in dispositivo
     assert dispositivo["contrato"] == "1.0"
     assert dispositivo["conectado_desde"] is not None
 
@@ -71,6 +80,7 @@ def test_iniciar_prueba_devuelve_201(servicio_en_memoria):
     assert prueba["estado"] == "activa"
     assert prueba["origen"] == "simulado"
     assert prueba["condicion"] == 1
+    assert prueba["calibracion"] == "SIMULADO"
     uuid.UUID(prueba["id"])
 
 
@@ -151,6 +161,28 @@ def test_tarar_devuelve_200(servicio_en_memoria):
     datos = r.json()
     assert datos["resultado"] == "terminado"
     assert datos["ultima_tara"] is not None
+    assert set(datos["vacio_crudo"]) == {"C1", "C2", "C3", "C4"}
+    assert datos["lecturas"] >= 1
+
+
+def test_tarar_guarda_el_vacio_en_estado(servicio_en_memoria):
+    _conectar(servicio_en_memoria)
+    with TestClient(app) as cliente:
+        datos = cliente.post("/dispositivo/tarar").json()
+        estado = cliente.get("/estado").json()
+    assert estado["dispositivo"]["ultimo_vacio"] == {
+        "vacio_crudo": datos["vacio_crudo"],
+        "lecturas": datos["lecturas"],
+    }
+
+
+def test_tarar_sin_vacio_valido_502_dispositivo_rechazo(servicio_en_memoria):
+    conexion = _conectar(servicio_en_memoria)
+    conexion.tara_con_vacio = False
+    with TestClient(app) as cliente:
+        r = cliente.post("/dispositivo/tarar")
+    assert r.status_code == 502
+    assert r.json()["error"]["codigo"] == "dispositivo_rechazo"
 
 
 def test_tarar_con_prueba_activa_409(servicio_en_memoria):

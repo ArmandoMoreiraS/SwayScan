@@ -296,6 +296,105 @@ def test_tarar_sin_respuesta_falla_con_504(monkeypatch):
     asyncio.run(escenario())
 
 
+VACIO_ESPERADO = {"C1": 120000.4, "C2": -84999.6, "C3": 40000.2, "C4": -15000.1}
+
+
+def _listo_con_origen(origen: str):
+    """Servicio con un dispositivo de origen `origen` (la presentación no lleva calibración)."""
+    repo = RepoMemoria()
+    servicio = ServicioPruebas(repo, reloj=lambda: 0.0, ahora=lambda: AHORA)
+    conn = ConexionFalsa(auto="aceptado")
+    conn.servicio = servicio
+    assert servicio.registrar_dispositivo(conn, presentacion(origen=origen)) is None
+    return servicio, repo, conn
+
+
+def test_iniciar_simulado_registra_calibracion_simulada():
+    async def escenario():
+        servicio, repo, _ = _listo_con_origen("simulado")
+        prueba = (await servicio.iniciar(1, 30))["prueba"]
+
+        prueba_id = prueba["id"]
+        assert repo.registros[prueba_id]["calibracion"] == "SIMULADO"
+        assert servicio.estado()["prueba_activa"]["calibracion"] == "SIMULADO"
+
+    asyncio.run(escenario())
+
+
+def test_iniciar_real_registra_sin_calibracion():
+    async def escenario():
+        servicio, repo, _ = _listo_con_origen("real")
+        prueba_id = (await servicio.iniciar(1, 30))["prueba"]["id"]
+
+        assert repo.registros[prueba_id]["calibracion"] == "sin_calibracion"
+        assert servicio.estado()["prueba_activa"]["calibracion"] == "sin_calibracion"
+
+    asyncio.run(escenario())
+
+
+def test_tarar_ok_pide_lecturas_devuelve_y_guarda_el_vacio():
+    async def escenario():
+        servicio, _, conn = _listo()
+        resultado = await servicio.tarar()
+
+        comando_tarar = next(msg for msg in conn.enviados if msg["tipo"] == "tarar")
+        assert comando_tarar["lecturas"] == 30
+        assert modulo_servicio.LECTURAS_TARA == 30
+        assert resultado["resultado"] == "terminado"
+        assert resultado["vacio_crudo"] == VACIO_ESPERADO
+        assert resultado["lecturas"] == 30
+        estado = servicio.estado()["dispositivo"]
+        assert estado["ultimo_vacio"] == {"vacio_crudo": VACIO_ESPERADO, "lecturas": 30}
+        assert "calibracion" not in estado
+
+    asyncio.run(escenario())
+
+
+def test_tarar_terminado_sin_vacio_falla_502_y_no_guarda():
+    async def escenario():
+        servicio, _, conn = _listo()
+        conn.tara_con_vacio = False
+        with pytest.raises(ErrorDominio) as info:
+            await servicio.tarar()
+        assert info.value.codigo == "dispositivo_rechazo"
+        assert info.value.status == 502
+        estado = servicio.estado()["dispositivo"]
+        assert estado["ultimo_vacio"] is None
+        assert estado["ultima_tara"] is None
+
+    asyncio.run(escenario())
+
+
+def test_tarar_rechazado_falla_502():
+    async def escenario():
+        servicio, _, conn = _listo()
+        conn.tara_resultado = "rechazado"
+        with pytest.raises(ErrorDominio) as info:
+            await servicio.tarar()
+        assert info.value.codigo == "dispositivo_rechazo"
+        assert info.value.status == 502
+
+    asyncio.run(escenario())
+
+
+def test_tara_fallida_tras_una_valida_conserva_el_vacio_anterior():
+    async def escenario():
+        servicio, _, conn = _listo()
+        await servicio.tarar()
+        antes = servicio.estado()["dispositivo"]
+
+        conn.tara_con_vacio = False
+        with pytest.raises(ErrorDominio) as info:
+            await servicio.tarar()
+        assert info.value.status == 502
+
+        despues = servicio.estado()["dispositivo"]
+        assert despues["ultimo_vacio"] == antes["ultimo_vacio"]
+        assert despues["ultima_tara"] == antes["ultima_tara"]
+
+    asyncio.run(escenario())
+
+
 def test_arrancar_interrumpe_las_pruebas_huerfanas():
     async def escenario():
         servicio, repo, _ = _listo()

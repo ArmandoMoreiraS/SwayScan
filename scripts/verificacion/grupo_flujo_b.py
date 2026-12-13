@@ -1,4 +1,4 @@
-"""Grupo de flujo B de la verificación automática (spec 002, plan §4.1 filas F18..F23, F33 y F34; T27).
+"""Grupo de flujo B de la verificación automática (spec 002, plan §4.1 filas F18..F23, F33 y F34; T27; F38 y F39 de la enmienda D-009, plan §7.9; T42).
 
 Recepción de muestras: descartes sin prueba, contadores de muestras inválidas, perdidas, duplicadas y
 desordenadas, aislamiento del stream y tolerancia a tipos desconocidos.
@@ -236,7 +236,6 @@ async def _f34() -> tuple[bool, str]:
         "contrato": "1.0",
         "firmware": "simulador-0.1",
         "origen": "simulado",
-        "calibracion": "SIMULADO",
     }
     async with connect(ws_url()) as ws:
         await ws.send(json.dumps(presentacion))
@@ -252,12 +251,153 @@ async def _f34() -> tuple[bool, str]:
     )
 
 
+# Muestras inválidas de F38 (decimal, fuera de rango y bool); el resto de celdas son enteros válidos.
+MUESTRAS_INVALIDAS_F38 = (
+    {"C1": 1.5, "C2": 0, "C3": 0, "C4": 0},
+    {"C1": 8388608, "C2": 0, "C3": 0, "C4": 0},
+    {"C1": -8388609, "C2": 0, "C3": 0, "C4": 0},
+    {"C1": True, "C2": 0, "C3": 0, "C4": 0},
+    {"C1": 1.0, "C2": 0, "C3": 0, "C4": 0},
+)
+
+
+def _muestra(pid: str, seq: int, t_ms: int, celdas: dict) -> str:
+    return json.dumps(
+        {"tipo": "muestra", "prueba_id": pid, "seq": seq, "t_ms": t_ms, "celdas_crudo": celdas, "origen": "simulado"}
+    )
+
+
+def _lecturas_validas(valor) -> bool:
+    """Entero ≥ 1, no bool."""
+    return type(valor) is int and valor >= 1
+
+
+def _codigo_error(cuerpo) -> str | None:
+    if isinstance(cuerpo, dict) and isinstance(cuerpo.get("error"), dict):
+        return cuerpo["error"].get("codigo")
+    return None
+
+
+async def _presentar(ws) -> bool:
+    """Se presenta como simulado por un cliente directo y espera (≤ 3 s) a que /estado lo muestre conectado."""
+    await ws.send(
+        json.dumps({"tipo": "presentacion", "contrato": "1.0", "firmware": "simulador-verif", "origen": "simulado"})
+    )
+    return await esperar_a(conectado_a, 3)
+
+
+async def _responder(ws, cmd: dict, resultado: str, **extra) -> None:
+    await ws.send(json.dumps({"tipo": "respuesta", "id": cmd["id"], "resultado": resultado, **extra}))
+
+
+async def _recibir_comando(ws, tipo_esperado: str) -> dict:
+    cmd = json.loads(await asyncio.wait_for(ws.recv(), 3))
+    if cmd.get("tipo") != tipo_esperado:
+        raise ErrorVerificacion(f"se esperaba el comando {tipo_esperado}, llegó {cmd.get('tipo')}")
+    return cmd
+
+
+async def _detener_con_ws(ws, pid: str) -> tuple[int, object]:
+    """POST /pruebas/{id}/detener mientras el cliente directo responde `detener` con `aceptado`."""
+    tarea = asyncio.create_task(http_a("POST", f"/pruebas/{pid}/detener"))
+    cmd = await _recibir_comando(ws, "detener")
+    await _responder(ws, cmd, "aceptado")
+    codigo, cuerpo, _ = await tarea
+    return codigo, cuerpo
+
+
+async def _tarar_con_respuesta(ws, resultado: str, **extra) -> tuple[int, object]:
+    """POST /dispositivo/tarar mientras el cliente directo responde `tarar` con `resultado` y `extra`."""
+    tarea = asyncio.create_task(http_a("POST", "/dispositivo/tarar"))
+    cmd = await _recibir_comando(ws, "tarar")
+    if not _lecturas_validas(cmd.get("lecturas")):
+        raise ErrorVerificacion(f"tarar sin lecturas válidas: {cmd.get('lecturas')!r}")
+    await _responder(ws, cmd, resultado, **extra)
+    codigo, cuerpo, _ = await tarea
+    return codigo, cuerpo
+
+
+async def _ultimo_vacio() -> object:
+    return (await estado_a()).get("dispositivo", {}).get("ultimo_vacio")
+
+
+async def _f38() -> tuple[bool, str]:
+    # Sin simulador: el dispositivo no puede tener dos conexiones (4002). Se usa un cliente WebSocket directo.
+    async with connect(ws_url()) as ws:
+        presentado = await _presentar(ws)
+        tarea = asyncio.create_task(http_post_pruebas(30))
+        cmd = await _recibir_comando(ws, "iniciar")
+        await _responder(ws, cmd, "aceptado")
+        codigo, cuerpo, _ = await tarea
+        pid = (cuerpo.get("prueba") or {}).get("id") if isinstance(cuerpo, dict) else None
+        contadores: dict = {}
+        codigo_det, estado_det = None, None
+        try:
+            if not es_uuid(pid or ""):
+                raise ErrorVerificacion(f"iniciar devolvió HTTP {codigo}")
+            await ws.send(_muestra(pid, 0, 0, {"C1": -8388608, "C2": 8388607, "C3": 0, "C4": -1}))
+            for celdas in MUESTRAS_INVALIDAS_F38:
+                await ws.send(_muestra(pid, 1, 100, celdas))
+            await ws.send(_muestra(pid, 1, 100, {"C1": -1000, "C2": 2000, "C3": -3000, "C4": 4000}))
+            await asyncio.sleep(0.5)
+            contadores = (await estado_a()).get("prueba_activa", {}) or {}
+            contadores = contadores.get("contadores") or {}
+            codigo_det, cuerpo_det = await _detener_con_ws(ws, pid)
+            estado_det = (cuerpo_det.get("prueba") or {}).get("estado") if isinstance(cuerpo_det, dict) else None
+        finally:
+            if es_uuid(pid or "") and estado_det != "detenida":
+                with contextlib.suppress(Exception):
+                    await _detener_con_ws(ws, pid)
+        abierta = ws.state.name == "OPEN"
+    esperados = {"validas": 2, "invalidas": 5, "perdidas": 0, "recibidas": 7}
+    cuentas_ok = all(contadores.get(k) == v for k, v in esperados.items())
+    ok = presentado and codigo == 201 and cuentas_ok and codigo_det == 200 and estado_det == "detenida" and abierta
+    return ok, (
+        f"contadores validas {contadores.get('validas')}/2, invalidas {contadores.get('invalidas')}/5, "
+        f"perdidas {contadores.get('perdidas')}/0, recibidas {contadores.get('recibidas')}/7; "
+        f"detener HTTP {codigo_det} ({estado_det}); conexión abierta: {'sí' if abierta else 'no'}"
+    )
+
+
+async def _f39() -> tuple[bool, str]:
+    # Sin simulador: cliente WebSocket directo (ver F34). Sin prueba activa en todo el escenario.
+    async with connect(ws_url()) as ws:
+        presentado = await _presentar(ws)
+        ultimo_antes = await _ultimo_vacio()
+        codigo_1, cuerpo_1 = await _tarar_con_respuesta(ws, "terminado")
+        tras_1 = await _ultimo_vacio()
+        codigo_2, _ = await _tarar_con_respuesta(
+            ws, "terminado", vacio_crudo={"C1": 100.5, "C2": -200.5, "C3": 300.5}, lecturas=30
+        )
+        tras_2 = await _ultimo_vacio()
+        vacio = {"C1": 100.5, "C2": -200.5, "C3": 300.5, "C4": -400.5}
+        codigo_3, cuerpo_3 = await _tarar_con_respuesta(ws, "terminado", vacio_crudo=vacio, lecturas=7)
+        tras_3 = await _ultimo_vacio()
+    rechazo_1 = codigo_1 == 502 and _codigo_error(cuerpo_1) == "dispositivo_rechazo"
+    rechazo_2 = codigo_2 == 502
+    no_cambia = tras_1 == ultimo_antes and tras_2 == ultimo_antes
+    aceptada = (
+        codigo_3 == 200
+        and isinstance(cuerpo_3, dict)
+        and cuerpo_3.get("vacio_crudo") == vacio
+        and cuerpo_3.get("lecturas") == 7
+        and tras_3 == {"vacio_crudo": vacio, "lecturas": 7}
+    )
+    ok = presentado and rechazo_1 and rechazo_2 and no_cambia and aceptada
+    return ok, (
+        f"sin vacío: HTTP {codigo_1} ({_codigo_error(cuerpo_1)}); 3 celdas: HTTP {codigo_2}; "
+        f"ultimo_vacio sin cambios: {'sí' if no_cambia else 'no'}; "
+        f"vacío válido: HTTP {codigo_3}, lecturas {cuerpo_3.get('lecturas') if isinstance(cuerpo_3, dict) else None}, "
+        f"en /estado: {'sí' if aceptada else 'no'}"
+    )
+
+
 def _ejecutar_async(fn):
     return lambda: asyncio.run(fn())
 
 
 def ejecutar(tabla: Tabla) -> None:
-    """Registra en `tabla` las filas F18, F19, F20, F21, F22, F23, F33 y F34."""
+    """Registra en `tabla` las filas F18, F19, F20, F21, F22, F23, F33, F34, F38 y F39."""
     comprobar(tabla, "F18", "Sin prueba durante 5 s con normal: sin descartes ni muestras enviadas", "RF-07", _ejecutar_async(_f18))
     comprobar(tabla, "F19", "Modo sin_prueba (20 muestras): descartadas_sin_prueba +20, sin registros, sin 20 líneas de descarte", "RF-17, RNF-08", _ejecutar_async(_f19))
     comprobar(tabla, "F20", "Modo invalidas: invalidas y validas coinciden con el simulador; conexión abierta", "RF-18", _ejecutar_async(_f20))
@@ -266,3 +406,5 @@ def ejecutar(tabla: Tabla) -> None:
     comprobar(tabla, "F23", "Modo desordena: fuera_de_orden coincide con las inyectadas", "RF-19", _ejecutar_async(_f23))
     comprobar(tabla, "F33", "Sin series en MongoDB y /ws/stream sin mensajes durante una prueba", "RF-21", _ejecutar_async(_f33))
     comprobar(tabla, "F34", "Tipo desconocido ignorado sin cerrar la conexión; /estado sin secretos", "RNF-07", _ejecutar_async(_f34))
+    comprobar(tabla, "F38", "Muestras con decimal, fuera de rango o bool inválidas; negativas y extremos válidos", "RF-18, RF-35", _ejecutar_async(_f38))
+    comprobar(tabla, "F39", "tarar: terminado sin vacío válido se rechaza; con vacío válido se acepta", "RF-06, RF-15, RF-35", _ejecutar_async(_f39))

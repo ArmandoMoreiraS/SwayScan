@@ -19,13 +19,12 @@ RUTA = "/ws/dispositivo"
 
 
 def _presentacion(**cambios) -> str:
-    """Presentación válida del contrato 1.0 (firmware y calibración simulados)."""
+    """Presentación válida del contrato 1.0 (firmware simulado, sin calibración)."""
     datos = {
         "tipo": "presentacion",
         "contrato": "1.0",
         "firmware": "simulador-0.1",
         "origen": "simulado",
-        "calibracion": "SIMULADO",
     }
     datos.update(cambios)
     return json.dumps(datos)
@@ -52,8 +51,17 @@ def test_presentacion_valida_conecta_dispositivo():
         dispositivo = _estado(cliente)["dispositivo"]
         assert dispositivo["firmware"] == "simulador-0.1"
         assert dispositivo["origen"] == "simulado"
-        assert dispositivo["calibracion"] == "SIMULADO"
+        assert "calibracion" not in dispositivo
         assert dispositivo["contrato"] == "1.0"
+
+
+def test_presentacion_con_calibracion_extra_se_acepta_y_se_ignora():
+    with TestClient(app) as cliente, cliente.websocket_connect(RUTA) as ws:
+        ws.send_text(_presentacion(calibracion="X"))
+        assert _esperar(lambda: _estado(cliente)["dispositivo"]["conectado"])
+        dispositivo = _estado(cliente)["dispositivo"]
+        assert dispositivo["conectado"] is True
+        assert "calibracion" not in dispositivo
 
 
 def test_conexion_sin_presentacion_se_cierra_4003(monkeypatch):

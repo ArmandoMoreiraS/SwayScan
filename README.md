@@ -94,7 +94,9 @@ Las migraciones son los cambios de esquema de PostgreSQL. Viven en `backend/migr
 
 ## Simulador del ESP32
 
-El simulador (`scripts/simulador_esp32.py`) se conecta al backend por WebSocket igual que el ESP32 real y envía **datos SIMULADOS**. La señal de las celdas es sintética (una oscilación senoidal de 10 kg ± 0,5 kg con fases distintas) y **no es representativa** de ninguna persona ni de ningún ensayo real. Sus muestras llevan `origen: "simulado"` y calibración `SIMULADO`.
+El simulador (`scripts/simulador_esp32.py`, firmware `simulador-0.2`) se conecta al backend por WebSocket igual que el ESP32 real y envía **datos SIMULADOS**. La señal se genera en kg SIMULADOS (10 kg ± 0,5 kg con fases distintas) y se transforma en **cuentas crudas SIMULADAS** con un cero y una sensibilidad por celda inventados (con signos distintos), que **no son los de la plataforma** ni los de ninguna calibración; la señal no es representativa de ninguna persona ni de ningún ensayo real. Sus mensajes llevan `origen: "simulado"` y **no** llevan calibración (el backend asigna `SIMULADO` al registro de la prueba). `tarar` devuelve un vacío SIMULADO.
+
+El contrato ESP32↔backend v1.0 usa lecturas crudas de 24 bits (D-009); la conversión a kg es de la spec 003.
 
 Desde el host (con el backend publicado en `127.0.0.1`; ajustar el puerto si se cambió `BACKEND_PORT`):
 
@@ -119,7 +121,7 @@ Modos de fallo:
 | `sin_presentacion` | Conecta sin enviar la presentación. El backend no lo muestra como conectado. |
 | `version_incompatible` | Declara la versión de contrato `2.0`. El backend cierra con 4001. |
 | `sin_prueba` | Tras presentarse, envía muestras sin prueba iniciada. El backend las descarta. |
-| `invalidas` | Durante una prueba, 1 de cada 3 muestras está mal formada (campo ausente, valor no numérico, NaN o tres celdas). |
+| `invalidas` | Durante una prueba, 1 de cada 3 muestras está mal formada (campo ausente, valor no numérico, NaN, tres celdas, celda con decimal o celda fuera de rango de 24 bits). |
 | `salta_seq` | Al llegar a `seq` 5 salta 3 números (3 muestras perdidas). |
 | `duplica` | Cada 5 muestras reenvía la última (duplicada). |
 | `desordena` | Cada 10 muestras envía `n+1` antes que `n` (fuera de orden). |
@@ -143,14 +145,17 @@ El frontend inicia y detiene las pruebas con REST, y el backend envía el comand
 ```bash
 python scripts/verificar_entorno.py              # infraestructura y flujos A, B y C
 python scripts/verificar_entorno.py --solo infra # solo I01..I12
-python scripts/verificar_entorno.py --solo flujo # solo F01..F37
+python scripts/verificar_entorno.py --solo flujo # solo F01..F39
 ```
 
 - **Qué hace:** deja el entorno arriba, ejecuta las comprobaciones (cada una es una fila PASA/FALLA con su requisito), detiene y restaura PostgreSQL, MongoDB y el backend cuando un escenario lo necesita, y al final imprime la tabla. Sale con código 0 solo si todas las filas pasan.
 - **Duración:** menos de 10 minutos (la fila `T` lo comprueba).
 - **Requisitos:** Docker Desktop en marcha y un `.env` en la raíz del repositorio. No se publica ningún secreto.
 - **Seguridad de los datos:** no borra volúmenes (no usa `down -v`), no imprime valores de `.env` y solo borra los registros `origen='simulado'` que la propia verificación creó. Al terminar deja el entorno sano y el simulador detenido.
-- **Comprobaciones:** `I01..I12` (infraestructura: compose, arranque, salud, puertos, caídas de bases, frontend y logs), `F01..F37` (migraciones, conexión, control de pruebas, recepción de muestras, fallos y recuperación) y `F36`/`F37` (estado final sin cambios en `.env` ni en git, y registros previos intactos).
+- **Comprobaciones:** `I01..I12` (infraestructura: compose, arranque, salud, puertos, caídas de bases, frontend y logs), `F01..F39` (migraciones, conexión, control de pruebas, recepción de muestras, fallos y recuperación) y `F36`/`F37` (estado final sin cambios en `.env` ni en git, y registros previos intactos).
+- **Filas de la enmienda D-009 (lecturas crudas):**
+  - `F38`: muestras con decimal, fuera de rango o bool inválidas; negativas y extremos válidos (cliente WebSocket directo que se presenta como simulado).
+  - `F39`: `tarar` con `terminado` sin vacío válido se rechaza (502 `dispositivo_rechazo`); con vacío válido se acepta (200) y `ultimo_vacio` se actualiza.
 - **Qué queda manual** (no lo comprueba el script):
   - consola del navegador;
   - indicación visual en la interfaz;

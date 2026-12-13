@@ -416,7 +416,7 @@
 - Orden: contratos (T32–T33) → tests (T34, T36–T38) → implementación de dominio (T35, T39) → simulador (T40) → verificación (T41–T42) → README (T43) → E2E (T44).
 - Entre T34 y T39 la suite completa `pytest -q` **puede fallar** (los tests nuevos van antes que el código); cada tarea indica qué archivo debe pasar. Al terminar T39 debe pasar todo.
 
-## T32 — Contrato ESP32 ↔ backend: lecturas crudas  `[ ]` `[P]`
+## T32 — Contrato ESP32 ↔ backend: lecturas crudas  `[x]` `[P]`
 - **Cubre:** RF-01, RF-02, RF-04, RF-05, RF-06, RF-18, RNF-13
 - **Depende de:** —
 - **Archivos:** `docs/contratos/esp32-backend-v1.md` (modificar; la cabecera sigue siendo "versión 1.0")
@@ -430,14 +430,14 @@
   7. Párrafo inicial: sustituir "hoy el firmware habla el Serial v1 a 5 Hz" por "hoy el firmware habla el Serial v1 a 5 Hz con kg; la 006 enviará crudos a 10 Hz".
 - **Hecho cuando:** `grep -c "celdas_kg" docs/contratos/esp32-backend-v1.md` ≤ 1 (solo la entrada de "Cambios"); `grep -c "celdas_crudo\|vacio_crudo\|8 388 607" docs/contratos/esp32-backend-v1.md` ≥ 6; `grep -n "calibracion" docs/contratos/esp32-backend-v1.md` solo aparece en frases que dicen que no se envía/se ignora o en "Cambios".
 
-## T33 — Contrato REST v1.1: tarar con vacío y estado  `[ ]` `[P]`
+## T33 — Contrato REST v1.1: tarar con vacío y estado  `[x]` `[P]`
 - **Cubre:** RF-14, RF-15, RF-16
 - **Depende de:** —
 - **Archivos:** `docs/contratos/rest-v1.md` (modificar; sigue "versión 1.1")
 - **Qué hacer** (plan §7.2): (1) `POST /dispositivo/tarar`: éxito `200` con `{"resultado","ultima_tara","vacio_crudo","lecturas"}` (ejemplo de plan §7.2, **SIMULADO**); añadir al `502 dispositivo_rechazo` "o el dispositivo respondió `terminado` sin un vacío válido". (2) `GET /estado`: quitar `calibracion` de `dispositivo` (en el ejemplo con dispositivo, en el de sin dispositivo y en las frases que lo mencionen); añadir `ultimo_vacio` (`{"vacio_crudo":{C1..C4},"lecturas":n}` o `null`) con el ejemplo de plan §7.2; documentar que `ultima_tara` y `ultimo_vacio` son `null` hasta la primera tara, se conservan mientras el backend viva y solo cambian con una tara terminada y válida. (3) El objeto `prueba` mantiene `calibracion`: añadir "la asigna el backend: `SIMULADO` si el origen es `simulado`, `sin_calibracion` si es `real` (la 003 la sustituirá por la calibración vigente)". (4) Actualizar `firmware` de los ejemplos a `simulador-0.2`. (5) "Cambios": añadir "1.1 (2026-12-12, ajustada antes de su integración por la enmienda de la 003, D-009): `POST /dispositivo/tarar` devuelve `vacio_crudo` y `lecturas`; `GET /estado` elimina `dispositivo.calibracion` y añade `dispositivo.ultimo_vacio`." No tocar `GET /health`.
 - **Hecho cuando:** `git diff docs/contratos/rest-v1.md` no modifica la sección de `GET /health`; `grep -c "ultimo_vacio\|vacio_crudo" docs/contratos/rest-v1.md` ≥ 5; en `GET /estado` no queda `"calibracion"` dentro de `dispositivo` (solo en el objeto `prueba`).
 
-## T34 — Tests de mensajes: crudos de 24 bits y vacío de `tarar`  `[ ]` `[P]`
+## T34 — Tests de mensajes: crudos de 24 bits y vacío de `tarar`  `[x]` `[P]`
 - **Cubre:** RF-02, RF-04, RF-06, RF-18, RNF-11, RNF-13
 - **Depende de:** —
 - **Archivos:** `backend/tests/test_mensajes_dispositivo.py` (modificar)
@@ -451,7 +451,7 @@
   - `comando("tarar", "c3", lecturas=30) == {"tipo":"tarar","id":"c3","lecturas":30}`; `comando("tarar","c3")` no incluye `lecturas`; `comando("iniciar","c1","uuid")` no cambia.
 - **Hecho cuando:** `cd backend && .venv/Scripts/python.exe -m pytest tests/test_mensajes_dispositivo.py --collect-only -q` colecta ≥ 45 tests (fallan hasta T35) y `ruff check tests` sin errores.
 
-## T35 — Implementar crudos de 24 bits en `mensajes_dispositivo`  `[ ]`
+## T35 — Implementar crudos de 24 bits en `mensajes_dispositivo`  `[x]`
 - **Cubre:** RF-02, RF-04, RF-06, RF-18, RNF-13
 - **Depende de:** T34
 - **Archivos:** `backend/app/domain/mensajes_dispositivo.py` (modificar)
@@ -463,7 +463,7 @@
   - `comando(tipo, id, prueba_id=None, lecturas=None)`: añade `"lecturas"` solo si `lecturas is not None`.
 - **Hecho cuando:** `cd backend && .venv/Scripts/python.exe -m pytest tests/test_mensajes_dispositivo.py -q` pasa y `ruff check app/domain/mensajes_dispositivo.py tests/test_mensajes_dispositivo.py` sin errores (otros tests pueden seguir fallando hasta T39).
 
-## T36 — Dobles de prueba, calibración asignada y estado (tests)  `[ ]`
+## T36 — Dobles de prueba, calibración asignada y estado (tests)  `[x]`
 - **Cubre:** RF-02, RF-14, RF-26, RNF-11
 - **Depende de:** T35
 - **Archivos:** `backend/tests/falsos.py` (modificar), `backend/tests/test_prueba.py` (añadir al final), `backend/tests/test_servicio_dispositivo.py` (modificar)
@@ -473,7 +473,7 @@
   - `test_servicio_dispositivo.py`: en el test que comprueba `estado()["dispositivo"]` conectado, sustituir `dispositivo["calibracion"] == "SIMULADO"` por `"calibracion" not in dispositivo`, `dispositivo["ultimo_vacio"] is None` y `dispositivo["ultima_tara"] is None`; en el de sin dispositivo, las claves esperadas de `dispositivo` pasan a `conectado, firmware, origen, contrato, conectado_desde, ultima_tara, ultimo_vacio` (sin `calibracion`) con `ultimo_vacio is None`.
 - **Hecho cuando:** `cd backend && .venv/Scripts/python.exe -m pytest tests/test_prueba.py tests/test_servicio_dispositivo.py --collect-only -q` colecta sin errores de importación y `ruff check tests` sin errores (los tests nuevos fallan hasta T39).
 
-## T37 — Tests del servicio: tarar con vacío y calibración del registro  `[ ]`
+## T37 — Tests del servicio: tarar con vacío y calibración del registro  `[x]`
 - **Cubre:** RF-05, RF-06, RF-14, RF-15, RF-26, RNF-11
 - **Depende de:** T36
 - **Archivos:** `backend/tests/test_servicio_pruebas.py` (modificar)
@@ -486,7 +486,7 @@
   Mantener los tests de tarar existentes (prueba activa → 409 y sin comando, sin dispositivo → 409, sin respuesta → 504).
 - **Hecho cuando:** `pytest tests/test_servicio_pruebas.py --collect-only -q` colecta ≥ 21 tests sin errores de importación (los nuevos fallan hasta T39) y `ruff check tests` sin errores.
 
-## T38 — Tests de API REST y WebSocket del dispositivo  `[ ]` `[P]`
+## T38 — Tests de API REST y WebSocket del dispositivo  `[x]` `[P]`
 - **Cubre:** RF-02, RF-14, RF-15, RF-16, RNF-11
 - **Depende de:** T36
 - **Archivos:** `backend/tests/test_api_pruebas.py` (modificar), `backend/tests/test_ws_dispositivo.py` (modificar)
@@ -495,7 +495,7 @@
   - `test_ws_dispositivo.py`: la presentación de prueba (dict) ya **no** incluye `calibracion`; `dispositivo["calibracion"] == "SIMULADO"` pasa a `"calibracion" not in dispositivo`; test nuevo: una presentación **con** un campo extra `"calibracion": "X"` se acepta y el estado la muestra conectada sin `calibracion` (los campos desconocidos se ignoran).
 - **Hecho cuando:** `pytest tests/test_api_pruebas.py tests/test_ws_dispositivo.py --collect-only -q` colecta sin errores y `ruff check tests` sin errores (algunos tests fallan hasta T39).
 
-## T39 — Implementar calibración asignada y tarar con vacío en el servicio  `[ ]`
+## T39 — Implementar calibración asignada y tarar con vacío en el servicio  `[x]`
 - **Cubre:** RF-05, RF-06, RF-14, RF-15, RF-26, RF-27, RF-35
 - **Depende de:** T35, T36, T37, T38
 - **Archivos:** `backend/app/domain/prueba.py` (modificar), `backend/app/acquisition/servicio.py` (modificar)
@@ -509,7 +509,7 @@
   - Comprobar que no se necesitan más cambios: `grep -rn "info.calibracion\|p.calibracion\|celdas_kg" backend/app` no debe dar resultados; `app/ws/dispositivo.py`, `app/api/pruebas.py` y `app/infra/pruebas_repo.py` no se modifican.
 - **Hecho cuando:** `cd backend && .venv/Scripts/python.exe -m pytest -q` pasa **completo** y `ruff check app tests` sin errores; el `grep` anterior sin resultados.
 
-## T40 — Simulador: crudos de 24 bits, tara con vacío, presentación sin calibración  `[ ]` `[P]`
+## T40 — Simulador: crudos de 24 bits, tara con vacío, presentación sin calibración  `[x]` `[P]`
 - **Cubre:** RF-02, RF-04, RF-06, RF-18, RF-29, RF-30, RF-31, RNF-13
 - **Depende de:** T32
 - **Archivos:** `scripts/simulador_esp32.py` (modificar)
@@ -522,7 +522,7 @@
   6. `_procesar_comando`, rama `tarar`: tras `RETARDO_TARA_S` responde `terminado` con `vacio_crudo = dict(VACIO_SIM)` y `lecturas` = `comando["lecturas"]` si es `int` (no `bool`) ≥ 1, si no `LECTURAS_TARA_DEFECTO`. Para ello `_responder(ws, comando, resultado, motivo=None, extra=None)` acepta un dict `extra` que se mezcla en la respuesta. Los demás comandos y modos no cambian.
 - **Hecho cuando:** `python -m py_compile scripts/simulador_esp32.py` y `ruff check --config backend/pyproject.toml scripts/simulador_esp32.py` sin errores; `python -c "import sys; sys.path.insert(0,'scripts'); import simulador_esp32 as s; c=s.Simulador._celdas_crudo(0.0); assert c=={'C1':330000,'C2':-289750,'C3':265000,'C4':-209750}, c; assert all(type(v) is int and -8388608<=v<=8388607 for v in c.values())"` no falla; `grep -n "\"calibracion\"" scripts/simulador_esp32.py` sin resultados; `grep -n "celdas_kg" scripts/simulador_esp32.py` solo en el docstring.
 
-## T41 — Verificación flujo A: F07, F09, F16, F35 enmendadas  `[ ]`
+## T41 — Verificación flujo A: F07, F09, F16, F35 enmendadas  `[x]`
 - **Cubre:** RF-02, RF-05, RF-06, RF-14, RF-15, RF-26, RF-29, RF-35
 - **Depende de:** T39, T40
 - **Archivos:** `scripts/verificacion/grupo_flujo_a.py` (modificar)
@@ -535,7 +535,7 @@
   No cambiar ninguna otra fila ni el orden de registro.
 - **Hecho cuando:** `python -m py_compile scripts/verificacion/grupo_flujo_a.py` y `ruff check --config backend/pyproject.toml scripts` sin errores; `grep -n "calibracion" scripts/verificacion/grupo_flujo_a.py` solo muestra la columna de PG de F09, la comprobación negativa de F07 y textos de descripción; `grep -c "comprobar(" scripts/verificacion/grupo_flujo_a.py` sigue ≥ 17.
 
-## T42 — Verificación flujo B: F34 enmendada y filas nuevas F38 y F39  `[ ]`
+## T42 — Verificación flujo B: F34 enmendada y filas nuevas F38 y F39  `[x]`
 - **Cubre:** RF-06, RF-15, RF-18, RF-35, RNF-07
 - **Depende de:** T39, T40
 - **Archivos:** `scripts/verificacion/grupo_flujo_b.py` (modificar)
@@ -547,14 +547,14 @@
   - Registrar las dos filas **al final** de `ejecutar(tabla)` con `comprobar(tabla, "F38", "...", "RF-18, RF-35", ...)` y `comprobar(tabla, "F39", "...", "RF-06, RF-15, RF-35", ...)`, con el mismo mecanismo que las demás filas del archivo. Actualizar el docstring del módulo con "F38, F39".
 - **Hecho cuando:** `python -m py_compile scripts/verificacion/grupo_flujo_b.py` y `ruff check --config backend/pyproject.toml scripts` sin errores; `grep -c "comprobar(" scripts/verificacion/grupo_flujo_b.py` ≥ 10; `grep -n "calibracion" scripts/verificacion/grupo_flujo_b.py` sin resultados.
 
-## T43 — README: crudos, simulador y filas nuevas  `[ ]`
+## T43 — README: crudos, simulador y filas nuevas  `[x]`
 - **Cubre:** RF-30, RF-38
 - **Depende de:** T40, T41, T42
 - **Archivos:** `README.md` (modificar solo las secciones del simulador y de la verificación)
 - **Qué hacer:** en "Simulador del ESP32" (línea ≈97) sustituir la descripción de la señal y "calibración `SIMULADO`": la señal se genera en kg SIMULADOS (10 kg ± 0,5 kg con fases distintas) y se transforma en **cuentas crudas SIMULADAS** con un cero y una sensibilidad por celda inventados (con signos distintos), que no son los de la plataforma; sus mensajes llevan `origen: "simulado"` y **no** llevan calibración (el backend asigna `SIMULADO` al registro); `tarar` devuelve un vacío SIMULADO. Si el README tiene la tabla de modos, añadir en `invalidas` los 2 tipos nuevos (decimal, fuera de rango). En "Verificación automática": ahora I01..I12 y F01..F39; describir F38 (muestras con decimal/fuera de rango/bool inválidas; negativas y extremos válidos) y F39 (tarar sin vacío válido → 502). Añadir una frase: "El contrato ESP32↔backend v1.0 usa lecturas crudas de 24 bits (D-009); la conversión a kg es de la spec 003". No tocar el resto.
 - **Hecho cuando:** `grep -c "F39\|crudas\|crudos" README.md` ≥ 3 y el README ya no dice que los mensajes del simulador llevan calibración `SIMULADO`.
 
-## T44 — Verificación E2E de la enmienda (agente principal + persona)  `[ ]`
+## T44 — Verificación E2E de la enmienda (agente principal + persona)  `[x]`
 - **Cubre:** RF-01..RF-38 afectados (ver matriz), RNF-01..RNF-13
 - **Depende de:** T32–T43
 - **Archivos:** ninguno (el resultado se anota en `docs/contexto/estado.md`)

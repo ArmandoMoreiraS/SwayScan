@@ -154,3 +154,24 @@ def test_contadores_a_dict_expone_descartadas():
     c = Contadores(recibidas=4, validas=1, invalidas=1, fuera_de_orden=1, duplicadas=1)
     assert c.descartadas == 3
     assert c.a_dict(None)["descartadas"] == 3
+
+
+def test_calibracion_para_simulado_es_simulado():
+    # Import diferido: hasta T39 `calibracion_para` no existe y el test falla, no la colección
+    from app.domain.prueba import calibracion_para
+
+    assert calibracion_para("simulado") == "SIMULADO"
+
+
+def test_calibracion_para_real_es_sin_calibracion():
+    # Import diferido: hasta T39 `calibracion_para` no existe y el test falla, no la colección
+    from app.domain.prueba import calibracion_para
+
+    assert calibracion_para("real") == "sin_calibracion"
+
+
+def test_calibracion_para_otro_origen_es_sin_calibracion():
+    # Import diferido: hasta T39 `calibracion_para` no existe y el test falla, no la colección
+    from app.domain.prueba import calibracion_para
+
+    assert calibracion_para("otro") == "sin_calibracion"

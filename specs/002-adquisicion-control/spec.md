@@ -1,6 +1,6 @@
 # Spec 002 — Adquisición y control de pruebas (ESP32 ↔ backend, simulador y verificación automática)
 
-- **Estado:** Aprobada (enmienda 003 aprobada 2026-12-12; implementación de la enmienda pendiente)
+- **Estado:** Implementada (2026-12-12; enmienda D-009 implementada: E2E 51/51 PASA)
 - **Fecha:** 2026-12-12
 - **Solicitud original:** [solicitud.md](solicitud.md)
 

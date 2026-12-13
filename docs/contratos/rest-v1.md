@@ -57,7 +57,7 @@ El campo `origen` de las respuestas indica si los datos vienen del ESP32 real (`
 
 ```json
 {"id":"<uuid>","condicion":1,"duracion_s":30.0,"estado":"activa","inicio":"2026-12-12T10:00:00.123456+00:00","fin":null,
- "origen":"simulado","calibracion":"SIMULADO","firmware":"simulador-0.1","contrato_dispositivo":"1.0",
+ "origen":"simulado","calibracion":"SIMULADO","firmware":"simulador-0.2","contrato_dispositivo":"1.0",
  "contadores":{"recibidas":0,"validas":0,"descartadas":0,"invalidas":0,"fuera_de_orden":0,"duplicadas":0,"perdidas":0,"frecuencia_hz":null}}
 ```
 
@@ -65,6 +65,7 @@ El campo `origen` de las respuestas indica si los datos vienen del ESP32 real (`
 - `condicion`: `1` a `4` (ojos abiertos/cerrados × superficie rígida/blanda, según la Constitución).
 - `descartadas` = `invalidas` + `fuera_de_orden` + `duplicadas`.
 - `frecuencia_hz`: número con 2 decimales, o `null` si aún no hay datos suficientes.
+- `calibracion`: la asigna el backend: `SIMULADO` si `origen` es `simulado`, `sin_calibracion` si es `real` (la 003 la sustituirá por la calibración vigente).
 
 ### `POST /pruebas`
 
@@ -74,7 +75,7 @@ El campo `origen` de las respuestas indica si los datos vienen del ESP32 real (`
 ```json
 {"prueba":{"id":"3f2c9a1e-7b4d-4e8a-9c1f-2a6d5b8e0f11","condicion":1,"duracion_s":30.0,"estado":"activa",
  "inicio":"2026-12-12T10:00:00.123456+00:00","fin":null,"origen":"simulado","calibracion":"SIMULADO",
- "firmware":"simulador-0.1","contrato_dispositivo":"1.0",
+ "firmware":"simulador-0.2","contrato_dispositivo":"1.0",
  "contadores":{"recibidas":0,"validas":0,"descartadas":0,"invalidas":0,"fuera_de_orden":0,"duplicadas":0,"perdidas":0,"frecuencia_hz":null}}}
 ```
 
@@ -89,7 +90,7 @@ Errores: ver la tabla común y los ejemplos de error más abajo. Para este endpo
 ```json
 {"prueba":{"id":"3f2c9a1e-7b4d-4e8a-9c1f-2a6d5b8e0f11","condicion":1,"duracion_s":30.0,"estado":"detenida",
  "inicio":"2026-12-12T10:00:00.123456+00:00","fin":"2026-12-12T10:00:12.456789+00:00","origen":"simulado",
- "calibracion":"SIMULADO","firmware":"simulador-0.1","contrato_dispositivo":"1.0",
+ "calibracion":"SIMULADO","firmware":"simulador-0.2","contrato_dispositivo":"1.0",
  "contadores":{"recibidas":120,"validas":118,"descartadas":2,"invalidas":2,"fuera_de_orden":0,"duplicadas":0,"perdidas":0,"frecuencia_hz":9.98}},
  "advertencias":[]}
 ```
@@ -99,28 +100,33 @@ Errores: `409 prueba_no_activa` (no hay prueba activa o el `id` no es la activa)
 ### `POST /dispositivo/tarar`
 
 - **Cuerpo:** ninguno.
-- **Éxito:** `200 OK` con `{"resultado":"terminado","ultima_tara":"<iso>"}`.
+- **Éxito:** `200 OK` con `{"resultado":"terminado","ultima_tara":"<iso>","vacio_crudo":{"C1":…,"C2":…,"C3":…,"C4":…},"lecturas":n}`.
+  `vacio_crudo` es la media de las lecturas crudas del HX711 en cuentas (sin tara ni factor) y `lecturas` el número de lecturas promediadas (lo fija el backend, 30). Ejemplo **SIMULADO**:
 
 ```json
-{"resultado":"terminado","ultima_tara":"2026-12-12T10:01:00.000000+00:00"}
+{"resultado":"terminado","ultima_tara":"2026-12-12T10:01:00.000000+00:00",
+ "vacio_crudo":{"C1":120000.4,"C2":-84999.6,"C3":40000.2,"C4":-15000.1},"lecturas":30}
 ```
 
-Errores: `409 dispositivo_no_conectado`, `409 prueba_activa`, `409 operacion_en_curso`, `502 dispositivo_rechazo`, `504 dispositivo_sin_respuesta`.
+Errores: `409 dispositivo_no_conectado`, `409 prueba_activa`, `409 operacion_en_curso`, `502 dispositivo_rechazo` (también si el dispositivo responde `terminado` sin un vacío válido), `504 dispositivo_sin_respuesta`.
 
 ### `GET /estado`
 
 - **Éxito:** `200 OK` (sin errores de dominio).
 - `prueba_activa` es un objeto **prueba** con los contadores en vivo, o `null`.
-- `ultima_tara` se conserva mientras el backend viva.
+- `dispositivo` no lleva `calibracion` (el dispositivo no conoce la calibración; la calibración se asigna en el objeto `prueba`).
+- `dispositivo.ultima_tara` y `dispositivo.ultimo_vacio` son `null` hasta la primera tara. Se conservan mientras el backend viva (también tras desconectarse el dispositivo) y solo cambian con una tara `terminado` válida; una tara rechazada no los modifica.
+- `ultimo_vacio` es `{"vacio_crudo":{"C1":…,"C2":…,"C3":…,"C4":…},"lecturas":n}` o `null`.
 
 ```json
-{"dispositivo":{"conectado":true,"firmware":"simulador-0.1","origen":"simulado","calibracion":"SIMULADO","contrato":"1.0",
-                "conectado_desde":"2026-12-12T09:59:00.000000+00:00","ultima_tara":null},
+{"dispositivo":{"conectado":true,"firmware":"simulador-0.2","origen":"simulado","contrato":"1.0",
+                "conectado_desde":"2026-12-12T09:59:00.000000+00:00","ultima_tara":"2026-12-12T10:01:00.000000+00:00",
+                "ultimo_vacio":{"vacio_crudo":{"C1":120000.4,"C2":-84999.6,"C3":40000.2,"C4":-15000.1},"lecturas":30}},
  "prueba_activa":null,
  "descartadas_sin_prueba":0}
 ```
 
-Sin dispositivo conectado, `dispositivo` vale `{"conectado":false,"firmware":null,"origen":null,"calibracion":null,"contrato":null,"conectado_desde":null,"ultima_tara":null}`.
+Sin dispositivo conectado, `dispositivo` vale `{"conectado":false,"firmware":null,"origen":null,"contrato":null,"conectado_desde":null,"ultima_tara":null,"ultimo_vacio":null}` (o el último `ultimo_vacio` conservado, si lo hubo).
 
 ### Errores
 
@@ -139,7 +145,7 @@ La validación de entrada (`422`) usa el formato estándar de FastAPI `{"detail"
 | `prueba_activa` | 409 | Ya hay una prueba iniciada. Incluye `prueba_id`. | `POST /pruebas`, `POST /dispositivo/tarar` |
 | `operacion_en_curso` | 409 | Otra operación de control (iniciar, detener o tarar) está en marcha. | `POST /pruebas`, `POST /dispositivo/tarar` |
 | `postgres_no_disponible` | 503 | No se puede registrar la prueba en PostgreSQL. | `POST /pruebas` |
-| `dispositivo_rechazo` | 502 | El ESP32 respondió con un error al comando. En `POST /pruebas` incluye `prueba_id` (registro `fallida`). | `POST /pruebas`, `POST /dispositivo/tarar` |
+| `dispositivo_rechazo` | 502 | El ESP32 respondió con un error al comando, o respondió `terminado` a `tarar` sin un vacío válido. En `POST /pruebas` incluye `prueba_id` (registro `fallida`). | `POST /pruebas`, `POST /dispositivo/tarar` |
 | `dispositivo_sin_respuesta` | 504 | El ESP32 no respondió a tiempo. En `POST /pruebas` incluye `prueba_id` (registro `fallida`). | `POST /pruebas`, `POST /dispositivo/tarar` |
 | `prueba_no_activa` | 409 | No hay prueba activa, o el `id` no corresponde a la activa. | `POST /pruebas/{id}/detener` |
 | (validación) | 422 | Cuerpo o parámetros no válidos (formato FastAPI `{"detail":[…]}`). | Todos los endpoints con entrada |
@@ -197,4 +203,5 @@ Ejemplo de `422` por validación (`POST /pruebas` con `condicion` fuera de rango
 ## Cambios
 
 - **1.1 (2026-12-12):** aditivo. Añade `POST /pruebas`, `POST /pruebas/{id}/detener`, `POST /dispositivo/tarar` y `GET /estado`, con el objeto `prueba`, el formato de error `{"error":{...}}` y los 8 códigos de error descritos. `GET /health` no cambia. Ajusta la frase inicial del documento.
+- **1.1 (2026-12-12, ajustada antes de su integración por la enmienda de la spec 003, D-009):** `POST /dispositivo/tarar` devuelve `vacio_crudo` y `lecturas`; `GET /estado` elimina `dispositivo.calibracion` y añade `dispositivo.ultimo_vacio`.
 - **1.0 (2026-12-12):** primera versión del contrato. Define `GET /health` con los campos `estado`, `postgres` y `mongo`. Sustituye al `{"status": "ok"}` del esqueleto.

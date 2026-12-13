@@ -31,7 +31,9 @@ def test_registrar_dispositivo_acepta_y_lo_muestra_en_estado():
     assert dispositivo["conectado"] is True
     assert dispositivo["firmware"] == "simulador-0.1"
     assert dispositivo["origen"] == "simulado"
-    assert dispositivo["calibracion"] == "SIMULADO"
+    assert "calibracion" not in dispositivo
+    assert dispositivo["ultimo_vacio"] is None
+    assert dispositivo["ultima_tara"] is None
     assert dispositivo["contrato"] == "1.0"
     assert dispositivo["conectado_desde"] is not None
 
@@ -65,6 +67,16 @@ def test_estado_sin_dispositivo_tiene_las_claves_de_la_especificacion():
 
     assert set(estado) == {"dispositivo", "prueba_activa", "descartadas_sin_prueba"}
     assert estado["dispositivo"]["conectado"] is False
+    assert set(estado["dispositivo"]) == {
+        "conectado",
+        "firmware",
+        "origen",
+        "contrato",
+        "conectado_desde",
+        "ultima_tara",
+        "ultimo_vacio",
+    }
+    assert estado["dispositivo"]["ultimo_vacio"] is None
     assert estado["prueba_activa"] is None
     assert estado["descartadas_sin_prueba"] == 0
 

@@ -8,6 +8,19 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 
+CALIBRACION_SIMULADA = "SIMULADO"
+CALIBRACION_AUSENTE = "sin_calibracion"
+
+
+def calibracion_para(origen: str) -> str:
+    """Calibración que se registra para una prueba según el origen del dispositivo.
+
+    La 003 la sustituirá por la calibración vigente; en la 002 solo distingue simulado y real.
+    """
+    if origen == "simulado":
+        return CALIBRACION_SIMULADA
+    return CALIBRACION_AUSENTE
+
 
 class EstadoPrueba(StrEnum):
     ACTIVA = "activa"

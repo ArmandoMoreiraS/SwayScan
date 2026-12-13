@@ -2,12 +2,13 @@
 
 Conexión, control y ciclo de vida de las pruebas, usando el simulador del ESP32 (`scripts/simulador_esp32.py`).
 
-**Todos los datos son SIMULADOS** (origen `simulado`, calibración `SIMULADO`). Cada escenario termina
+**Todos los datos son SIMULADOS** (origen `simulado`, calibración `SIMULADO` asignada por el backend). Cada escenario termina
 deteniendo la prueba que creó (`finally`) y cancelando su simulador.
 """
 
 import asyncio
 import contextlib
+import math
 import shutil
 import tempfile
 import time
@@ -116,6 +117,18 @@ async def _llego_comando(sim, tipo: str, pid: str | None) -> bool:
     return _buscar_comando(sim, tipo, pid) is not None
 
 
+def _lecturas_validas(valor) -> bool:
+    """Entero ≥ 1, no bool (`True` es subclase de `int`)."""
+    return type(valor) is int and valor >= 1
+
+
+def _vacio_valido(vacio) -> bool:
+    """Objeto con exactamente C1..C4 y valores int/float finitos (no bool)."""
+    if not isinstance(vacio, dict) or set(vacio) != {"C1", "C2", "C3", "C4"}:
+        return False
+    return all(type(v) in (int, float) and math.isfinite(v) for v in vacio.values())
+
+
 def _recibidas(estado: dict) -> int | None:
     activa = estado.get("prueba_activa") or {}
     return (activa.get("contadores") or {}).get("recibidas")
@@ -193,10 +206,14 @@ async def _f07() -> tuple[bool, str]:
     ok = (
         conectado
         and disp.get("origen") == "simulado"
-        and disp.get("calibracion") == "SIMULADO"
+        and "calibracion" not in disp
+        and "ultimo_vacio" in disp
         and firmware.startswith("simulador")
     )
-    return ok, f"conectado: {'sí' if conectado else 'no'}; origen={disp.get('origen')}; calibración={disp.get('calibracion')}; firmware={firmware}"
+    return ok, (
+        f"conectado: {'sí' if conectado else 'no'}; origen={disp.get('origen')}; "
+        f"calibracion en el estado: {'sí' if 'calibracion' in disp else 'no'}; firmware={firmware}"
+    )
 
 
 async def _f08() -> tuple[bool, str]:
@@ -391,17 +408,30 @@ async def _f16() -> tuple[bool, str]:
         await _conectado_tras()
         codigo, cuerpo, _ = await http_a("POST", "/dispositivo/tarar")
         estado = await estado_a()
+    cuerpo = cuerpo if isinstance(cuerpo, dict) else {}
     _ESTADO["origenes"].append((estado.get("dispositivo") or {}).get("origen"))
-    tara = (estado.get("dispositivo") or {}).get("ultima_tara")
-    tara_enviada = any(c.get("tipo") == "tarar" for c in sim.comandos)
+    dispositivo = estado.get("dispositivo") or {}
+    tara = dispositivo.get("ultima_tara")
+    vacio_ok = _vacio_valido(cuerpo.get("vacio_crudo")) and _lecturas_validas(cuerpo.get("lecturas"))
+    ultimo = dispositivo.get("ultimo_vacio")
+    ultimo_ok = ultimo == {"vacio_crudo": cuerpo.get("vacio_crudo"), "lecturas": cuerpo.get("lecturas")}
+    comandos_tarar = [c for c in sim.comandos if c.get("tipo") == "tarar"]
+    tara_enviada = bool(comandos_tarar)
+    lecturas_cmd = all(_lecturas_validas(c.get("lecturas")) for c in comandos_tarar)
     ok = (
         codigo == 200
-        and isinstance(cuerpo, dict)
         and cuerpo.get("resultado") == "terminado"
+        and vacio_ok
+        and ultimo_ok
         and tara is not None
         and tara_enviada
+        and lecturas_cmd
     )
-    return ok, f"tarar HTTP {codigo}; ultima_tara en /estado: {'sí' if tara else 'no'}; tarar enviada: {'sí' if tara_enviada else 'no'}"
+    return ok, (
+        f"tarar HTTP {codigo}; vacío C1..C4: {'sí' if vacio_ok else 'no'}; "
+        f"lecturas: {cuerpo.get('lecturas')}; ultimo_vacio coincide: {'sí' if ultimo_ok else 'no'}; "
+        f"ultima_tara en /estado: {'sí' if tara else 'no'}; tarar enviada con lecturas: {'sí' if tara_enviada and lecturas_cmd else 'no'}"
+    )
 
 
 async def _f17() -> tuple[bool, str]:
@@ -418,8 +448,12 @@ async def _f35() -> tuple[bool, str]:
         for c in comandos
         if c.get("tipo") in ("iniciar", "detener") and not es_uuid(str(c.get("prueba_id") or ""))
     ]
-    ok = bool(comandos) and not sin_tipo_id and not sin_pid
-    return ok, f"{len(comandos)} comandos; sin tipo o id: {len(sin_tipo_id)}; iniciar/detener sin prueba_id: {len(sin_pid)}"
+    tarar_sin_lecturas = [c for c in comandos if c.get("tipo") == "tarar" and not _lecturas_validas(c.get("lecturas"))]
+    ok = bool(comandos) and not sin_tipo_id and not sin_pid and not tarar_sin_lecturas
+    return ok, (
+        f"{len(comandos)} comandos; sin tipo o id: {len(sin_tipo_id)}; "
+        f"iniciar/detener sin prueba_id: {len(sin_pid)}; tarar sin lecturas: {len(tarar_sin_lecturas)}"
+    )
 
 
 def ejecutar(tabla: Tabla) -> None:
@@ -431,15 +465,15 @@ def ejecutar(tabla: Tabla) -> None:
     comprobar(tabla, "F04", "POST /pruebas sin dispositivo: 409 dispositivo_no_conectado, sin registros nuevos", "RF-10", lambda: asyncio.run(_f04()))
     comprobar(tabla, "F05", "Conexión sin presentación: el dispositivo no aparece conectado", "RF-02", lambda: asyncio.run(_f05()))
     comprobar(tabla, "F06", "Versión de contrato 2.0: cierre 4001 con motivo y sin dispositivo", "RF-03", lambda: asyncio.run(_f06()))
-    comprobar(tabla, "F07", "Presentación: /estado muestra firmware, origen simulado y calibración SIMULADO", "RF-02, RF-29, RF-30", lambda: asyncio.run(_f07()))
+    comprobar(tabla, "F07", "Presentación: /estado muestra firmware (simulador*), origen simulado, sin calibracion en el dispositivo y con ultimo_vacio", "RF-02, RF-29, RF-30", lambda: asyncio.run(_f07()))
     comprobar(tabla, "F08", "Validación de iniciar: cuerpos inválidos dan 422 y no crean registros", "RF-08", lambda: asyncio.run(_f08()))
-    comprobar(tabla, "F09", "Iniciar válido: 201, UUID, menos de 1 s, comando iniciar y registro en PG", "RF-05, RF-08, RF-26, RF-27, RNF-02, RNF-03", lambda: asyncio.run(_f09()))
+    comprobar(tabla, "F09", "Iniciar válido: 201, UUID, menos de 1 s, comando iniciar y registro en PG con calibracion SIMULADO asignada por el backend", "RF-05, RF-08, RF-26, RF-27, RNF-02, RNF-03", lambda: asyncio.run(_f09()))
     comprobar(tabla, "F10", "Segundo iniciar: 409 prueba_activa con el id y sin registros nuevos", "RF-09", lambda: asyncio.run(_f10()))
     comprobar(tabla, "F11", "Tarar con prueba activa: 409 y el simulador no recibe tarar", "RF-15", lambda: asyncio.run(_f11()))
     comprobar(tabla, "F12", "Prueba de 10 s: frecuencia 9,5-10,5 Hz, contadores crecientes, /health y /estado menos de 1 s", "RF-14, RF-19, RF-20, RNF-01, RNF-06", lambda: asyncio.run(_f12()))
     comprobar(tabla, "F13", "Detener antes de tiempo: 200 detenida, comando detener, contadores fijos", "RF-12, RF-26, RNF-03", lambda: asyncio.run(_f13()))
     comprobar(tabla, "F14", "Detener sin prueba activa: 409 prueba_no_activa", "RF-12", lambda: asyncio.run(_f14()))
     comprobar(tabla, "F15", "Duración de 3 s sin detener: completada y detener enviado", "RF-13", lambda: asyncio.run(_f15()))
-    comprobar(tabla, "F16", "Tarar sin prueba: 200 terminado, ultima_tara en /estado, tarar enviada", "RF-15", lambda: asyncio.run(_f16()))
+    comprobar(tabla, "F16", "Tarar sin prueba: 200 terminado con vacío crudo y lecturas, ultimo_vacio en /estado, comando con lecturas", "RF-15", lambda: asyncio.run(_f16()))
     comprobar(tabla, "F17", "Respuestas REST de iniciar, detener y estado con origen simulado", "RF-27", lambda: asyncio.run(_f17()))
-    comprobar(tabla, "F35", "Comandos con tipo e id; iniciar y detener con prueba_id", "RF-05", lambda: asyncio.run(_f35()))
+    comprobar(tabla, "F35", "Comandos con tipo e id; iniciar y detener con prueba_id; tarar con lecturas", "RF-05", lambda: asyncio.run(_f35()))

@@ -1,9 +1,18 @@
 """Simulador del ESP32 para probar el backend sin hardware (spec 002, contrato docs/contratos/esp32-backend-v1.md).
 
 **Todos los datos que produce este simulador son SIMULADOS.** No representan a ninguna persona ni derivan de
-mediciones reales. La señal de cada celda es una senoidal de prueba, con fase distinta por celda:
+mediciones reales. La señal de cada celda se genera primero en kg SIMULADOS, una senoidal de prueba con fase
+distinta por celda:
 
-    celdas_kg[Ci] = round(10.0 + 0.5*sin(2π·0.3·t + fase_i), 3)
+    kg_i = round(10.0 + 0.5*sin(2π·0.3·t + fase_i), 3)
+
+y después se transforma en cuentas crudas SIMULADAS del HX711 (enteros de 24 bits):
+
+    crudo_i = round(CERO_SIM[Ci] + SENS_SIM[Ci]·kg_i)
+
+El cero y la sensibilidad de cada celda son **inventados**, con signos distintos entre celdas. No representan la
+plataforma ni ninguna calibración. Los mensajes viajan con `celdas_crudo` y sin calibración: el backend asigna la
+calibración `SIMULADO` al registro de la prueba. `tarar` responde con un vacío SIMULADO (`VACIO_SIM`).
 
 Sirve solo para comprobar el flujo del backend (presentación, comandos, muestras, descartes). No es una señal
 representativa de la plataforma ni de una evaluación.
@@ -46,8 +55,18 @@ MODOS = (
 
 # Marca fija de origen en la presentación y en cada muestra (contrato v1.0).
 ORIGEN = "simulado"
-CALIBRACION = "SIMULADO"
-FIRMWARE = "simulador-0.1"
+FIRMWARE = "simulador-0.2"
+
+# Cero y sensibilidad SIMULADOS por celda (cuentas y cuentas/kg). Son inventados, con signos distintos entre
+# celdas; no representan la plataforma ni ninguna calibración.
+CERO_SIM = {"C1": 120000, "C2": -85000, "C3": 40000, "C4": -15000}
+SENS_SIM = {"C1": 21000, "C2": -19500, "C3": 22500, "C4": -20500}
+
+# Vacío SIMULADO que devuelve `tarar`: el cero más un desplazamiento fijo, para que sean decimales.
+VACIO_SIM = {"C1": 120000.4, "C2": -84999.6, "C3": 40000.2, "C4": -15000.1}
+
+# Lecturas del vacío por defecto si el comando `tarar` no trae `lecturas` válido (contrato v1.0).
+LECTURAS_TARA_DEFECTO = 30
 
 # Prueba inexistente que usa el modo sin_prueba (plan 002 §3.6).
 PRUEBA_NULA = "00000000-0000-0000-0000-000000000000"
@@ -56,7 +75,7 @@ PRUEBA_NULA = "00000000-0000-0000-0000-000000000000"
 VERSION_INCOMPATIBLE = "2.0"
 
 # Tipos de muestra mal formada que rota el modo invalidas.
-FALLOS_MUESTRA = ("sin_celdas", "celda_abc", "celda_nan", "tres_celdas")
+FALLOS_MUESTRA = ("sin_celdas", "celda_abc", "celda_nan", "tres_celdas", "celda_decimal", "celda_fuera_rango")
 
 # Tiempo que tarda `tarar` en responder.
 RETARDO_TARA_S = 0.5
@@ -136,7 +155,6 @@ class Simulador:
             "contrato": contrato,
             "firmware": FIRMWARE,
             "origen": ORIGEN,
-            "calibracion": CALIBRACION,
         }
 
     async def _procesar_comando(self, ws, trama: str) -> None:
@@ -163,7 +181,12 @@ class Simulador:
             await self._detener(ws, comando)
         elif tipo == "tarar":
             await asyncio.sleep(RETARDO_TARA_S)
-            await self._responder(ws, comando, "terminado")
+            lecturas = comando.get("lecturas")
+            if type(lecturas) is not int or lecturas < 1:
+                lecturas = LECTURAS_TARA_DEFECTO
+            await self._responder(
+                ws, comando, "terminado", extra={"vacio_crudo": dict(VACIO_SIM), "lecturas": lecturas}
+            )
 
     async def _iniciar(self, ws, comando: dict) -> None:
         """Acepta la prueba y arranca el envío de muestras desde seq 0 (o la rechaza en rechaza_iniciar)."""
@@ -183,10 +206,14 @@ class Simulador:
         self._parar_muestras()
         await self._responder(ws, comando, "aceptado")
 
-    async def _responder(self, ws, comando: dict, resultado: str, motivo: str | None = None) -> None:
+    async def _responder(
+        self, ws, comando: dict, resultado: str, motivo: str | None = None, extra: dict | None = None
+    ) -> None:
         respuesta = {"tipo": "respuesta", "id": comando.get("id"), "resultado": resultado}
         if motivo is not None:
             respuesta["motivo"] = motivo
+        if extra is not None:
+            respuesta.update(extra)
         await ws.send(json.dumps(respuesta))
 
     def _parar_muestras(self) -> None:
@@ -259,7 +286,7 @@ class Simulador:
             "prueba_id": prueba_id,
             "seq": seq,
             "t_ms": t_ms,
-            "celdas_kg": self._celdas_kg(t_ms / 1000.0),
+            "celdas_crudo": self._celdas_crudo(t_ms / 1000.0),
             "origen": ORIGEN,
         }
 
@@ -268,22 +295,32 @@ class Simulador:
         mala = self._muestra(prueba_id, seq, t_ms)
         fallo = FALLOS_MUESTRA[indice]
         if fallo == "sin_celdas":
-            del mala["celdas_kg"]
+            del mala["celdas_crudo"]
         elif fallo == "celda_abc":
-            mala["celdas_kg"]["C1"] = "abc"
+            mala["celdas_crudo"]["C1"] = "abc"
         elif fallo == "celda_nan":
-            mala["celdas_kg"]["C1"] = float("nan")
+            mala["celdas_crudo"]["C1"] = float("nan")
+        elif fallo == "celda_decimal":
+            mala["celdas_crudo"]["C1"] = 1.5
+        elif fallo == "celda_fuera_rango":
+            mala["celdas_crudo"]["C1"] = 8388608
         else:
-            del mala["celdas_kg"]["C4"]
+            del mala["celdas_crudo"]["C4"]
         return mala
 
     @staticmethod
-    def _celdas_kg(t: float) -> dict[str, float]:
-        """Señal SIMULADA: 10 kg ± 0.5 kg por celda, con fases distintas (montaje C1..C4)."""
-        return {
-            f"C{i + 1}": round(10.0 + 0.5 * math.sin(2 * math.pi * 0.3 * t + i * math.pi / 2), 3)
-            for i in range(4)
-        }
+    def _celdas_crudo(t: float) -> dict[str, int]:
+        """Cuentas crudas SIMULADAS (enteros de 24 bits) por celda, montaje C1..C4.
+
+        Primero calcula kg SIMULADOS (10 kg ± 0.5 kg, con fases distintas) y luego los pasa a cuentas con
+        `CERO_SIM` y `SENS_SIM`. Los valores son de prueba, no de la plataforma.
+        """
+        crudo: dict[str, int] = {}
+        for i in range(4):
+            celda = f"C{i + 1}"
+            kg = round(10.0 + 0.5 * math.sin(2 * math.pi * 0.3 * t + i * math.pi / 2), 3)
+            crudo[celda] = round(CERO_SIM[celda] + SENS_SIM[celda] * kg)
+        return crudo
 
 
 def construir_parser() -> argparse.ArgumentParser:

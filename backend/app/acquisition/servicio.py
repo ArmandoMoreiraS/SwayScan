@@ -24,7 +24,7 @@ from app.domain.mensajes_dispositivo import (
     parsear_respuesta,
     validar_muestra,
 )
-from app.domain.prueba import EstadoPrueba, SeguimientoPrueba
+from app.domain.prueba import EstadoPrueba, SeguimientoPrueba, calibracion_para
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +32,8 @@ logger = logging.getLogger(__name__)
 TIMEOUT_INICIAR_S = 2.0
 TIMEOUT_DETENER_S = 2.0
 TIMEOUT_TARA_S = 5.0
+# Lecturas del vacío que pide el backend; a 10 SPS ≈ 3 s, dentro de los 5 s de RNF-04
+LECTURAS_TARA = 30
 
 
 class ConexionDispositivo(Protocol):
@@ -92,6 +94,7 @@ class ServicioPruebas:
         self._pendientes: dict[str, asyncio.Future] = {}
         self._contador_cmd = 0
         self._ultima_tara: datetime | None = None
+        self._ultimo_vacio: dict | None = None
         self._descartadas_sin_prueba = 0
         self._ult_resumen = 0
         self._tarea: asyncio.Task | None = None
@@ -181,10 +184,10 @@ class ServicioPruebas:
                 "conectado": conectado,
                 "firmware": info.firmware if conectado else None,
                 "origen": info.origen if conectado else None,
-                "calibracion": info.calibracion if conectado else None,
                 "contrato": info.contrato if conectado else None,
                 "conectado_desde": self._conectado_desde.isoformat() if conectado else None,
                 "ultima_tara": self._ultima_tara.isoformat() if self._ultima_tara else None,
+                "ultimo_vacio": self._ultimo_vacio,
             },
             "prueba_activa": (
                 self._activa.a_dict(EstadoPrueba.ACTIVA, None) if self._activa else None
@@ -203,7 +206,11 @@ class ServicioPruebas:
     # ----- Control de la prueba -----
 
     async def _enviar_comando(
-        self, tipo: str, timeout: float, prueba_id: str | None = None
+        self,
+        tipo: str,
+        timeout: float,
+        prueba_id: str | None = None,
+        lecturas: int | None = None,
     ) -> Respuesta | None:
         """Envía un comando y espera su respuesta. Devuelve `None` si no hay dispositivo,
         si no llega a tiempo o si la conexión falla. Siempre limpia `_pendientes`."""
@@ -217,7 +224,7 @@ class ServicioPruebas:
         self._pendientes[id_cmd] = futuro
         try:
             try:
-                await conn.enviar_json(comando(tipo, id_cmd, prueba_id))
+                await conn.enviar_json(comando(tipo, id_cmd, prueba_id, lecturas))
             except Exception:  # noqa: BLE001 - conexión rota: el comando no llegó, sin respuesta
                 return None
             try:
@@ -257,13 +264,14 @@ class ServicioPruebas:
         self._ocupado = True
         try:
             info = self._info
+            calibracion = calibracion_para(info.origen)
             try:
                 prueba_id, inicio = await asyncio.to_thread(
                     self._repo.crear,
                     condicion,
                     duracion_s,
                     info.origen,
-                    info.calibracion,
+                    calibracion,
                     info.firmware,
                     info.contrato,
                 )
@@ -281,7 +289,7 @@ class ServicioPruebas:
                 duracion_s=duracion_s,
                 inicio=inicio,
                 origen=info.origen,
-                calibracion=info.calibracion,
+                calibracion=calibracion,
                 firmware=info.firmware,
                 contrato=info.contrato,
             )
@@ -360,7 +368,12 @@ class ServicioPruebas:
         }
 
     async def tarar(self) -> dict:
-        """Pide al dispositivo que tare las celdas. No se permite con una prueba activa."""
+        """Pide al dispositivo que tare las celdas con `LECTURAS_TARA` lecturas del vacío.
+
+        Solo una respuesta `terminado` con vacío y `lecturas` válidos cuenta como tara: se
+        guarda como `ultimo_vacio` y se devuelve. Cualquier otra respuesta es `dispositivo_rechazo`
+        y no cambia el último vacío ni la última tara. No se permite con una prueba activa.
+        """
         if self._activa is not None:
             raise ErrorDominio(
                 "prueba_activa", "No se puede tarar durante una prueba", 409, self._activa.id
@@ -372,15 +385,34 @@ class ServicioPruebas:
 
         self._ocupado = True
         try:
-            respuesta = await self._enviar_comando("tarar", TIMEOUT_TARA_S)
+            respuesta = await self._enviar_comando(
+                "tarar", TIMEOUT_TARA_S, lecturas=LECTURAS_TARA
+            )
             if respuesta is None:
                 raise ErrorDominio(
                     "dispositivo_sin_respuesta", "El dispositivo no confirmó la tara", 504
                 )
-            if respuesta.resultado != "terminado":
-                raise ErrorDominio("dispositivo_rechazo", "El dispositivo rechazó la tara", 502)
+            if (
+                respuesta.resultado != "terminado"
+                or respuesta.vacio_crudo is None
+                or respuesta.lecturas is None
+            ):
+                raise ErrorDominio(
+                    "dispositivo_rechazo",
+                    "El dispositivo rechazó la tara o no devolvió un vacío válido",
+                    502,
+                )
             self._ultima_tara = self._ahora()
-            return {"resultado": "terminado", "ultima_tara": self._ultima_tara.isoformat()}
+            self._ultimo_vacio = {
+                "vacio_crudo": dict(respuesta.vacio_crudo),
+                "lecturas": respuesta.lecturas,
+            }
+            return {
+                "resultado": "terminado",
+                "ultima_tara": self._ultima_tara.isoformat(),
+                "vacio_crudo": dict(respuesta.vacio_crudo),
+                "lecturas": respuesta.lecturas,
+            }
         finally:
             self._ocupado = False
 
