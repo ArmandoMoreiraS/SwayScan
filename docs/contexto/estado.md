@@ -4,9 +4,9 @@
 > Al iniciar sesión, usar `/contexto`.
 
 - **Última actualización:** 2026-12-12
-- **Feature activa:** ninguna (002 y su enmienda D-009 cerradas)
-- **Fase:** enmienda D-009 implementada (T32–T44); 170 tests pytest; E2E 51/51 PASA (2026-12-12)
-- **Siguiente paso:** aclarar la spec 003 calibracion-malla (48 `[ACLARAR]`). Verificación E2E: `python scripts/verificar_entorno.py`.
+- **Feature activa:** 003 calibracion-malla
+- **Fase:** spec aprobada
+- **Siguiente paso:** `/planificar 003`. Verificación E2E: `python scripts/verificar_entorno.py`.
 - **Entorno:** levantado con `docker compose up -d --build` (2026-12-12). Disco C muy justo (~6 GB libres antes del build).
 - **Hoja de ruta:** 001 infra-base → 002 adquisicion-control (+ simulador, + enmienda D-009 de lecturas crudas) → 003 calibracion-malla → calculo-cop → plotter-cop → persistencia-series (MongoDB) → firmware-wifi-ws → **login-roles** → **proxy-https** (HTTPS/WSS + modo producción del frontend) → **despliegue-servidor** (servidor propio con `docker compose`, IP pública o dominio y certificado para HTTPS/WSS). Los números se asignan al abrir cada `/spec` (ya existe `specs/003-calibracion-malla/`, creada por la persona).
 - **Despliegue (acordado 2026-12-12):** servidor propio con el mismo `docker compose` (como prevé la constitución II/VIII); se descartó AWS. Desarrollo y pruebas siguen en local.
@@ -27,7 +27,7 @@
 | NNN | Título | Estado |
 |---|---|---|
 | 001 | Infraestructura base (compose, Postgres, Mongo, salud) | Implementada (2026-12-12) |
-| 003 | Calibración por software con malla de 9 posiciones | En aclaración |
+| 003 | Calibración por software con malla de 9 posiciones | Aprobada (2026-12-12) |
 | 002 | Adquisición y control (contrato ESP32↔backend, REST, simulador, verificación e2e) | Implementada (2026-12-12), con enmienda D-009 (lecturas crudas) |
 
 ## Verificación T16 (spec 001) — 2026-12-12, parcial (Claude)
