@@ -11,7 +11,9 @@ disco y sin reenvío (RF-21). Solo se cuentan.
 import asyncio
 import logging
 import time
-from datetime import UTC, datetime
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
 from app.domain.errores import ErrorDominio
@@ -34,6 +36,22 @@ TIMEOUT_DETENER_S = 2.0
 TIMEOUT_TARA_S = 5.0
 # Lecturas del vacío que pide el backend; a 10 SPS ≈ 3 s, dentro de los 5 s de RNF-04
 LECTURAS_TARA = 30
+# Duración por defecto de una captura de calibración (segundos, plan 003 §3.4)
+CAPTURA_S = 4.0
+# Un cero de tara solo vale para iniciar pruebas reales durante este tiempo (RF-03)
+ANTIGUEDAD_CERO_MAX_S = 300
+# Una validación rápida `pasa` vale durante estas horas (RF-03)
+VALIDEZ_VALIDACION_H = 12
+
+
+@dataclass
+class Captura:
+    """Muestras crudas de una captura (plan 003 §3.4). No se guarda en PostgreSQL."""
+
+    id: str
+    muestras: list[dict[str, int]]
+    t_ms: list[int]
+    contadores: dict
 
 
 class ConexionDispositivo(Protocol):
@@ -55,6 +73,9 @@ class RepoPruebas(Protocol):
         calibracion: str,
         firmware: str,
         contrato: str,
+        calibracion_id: str | None = None,
+        cero_id: str | None = None,
+        cero_usado: str | None = None,
     ) -> tuple[str, datetime]:
         """Inserta la prueba en estado `activa` y devuelve (uuid, inicio_en)."""
         ...
@@ -72,6 +93,28 @@ class RepoPruebas(Protocol):
         """Pasa las pruebas `activa` a `interrumpida` y devuelve cuántas fueron."""
         ...
 
+    def obtener(self, prueba_id: str) -> dict | None:
+        """Campos `id`, `estado`, `origen`, `cero_id` y `vacio_posterior_id`; `None` si no existe."""
+        ...
+
+    def asociar_vacio_posterior(self, prueba_id: str, cero_id: str) -> None:
+        """Guarda el vacío posterior de la prueba y marca `cero_usado = "promedio"`."""
+        ...
+
+
+class ContextoCalibracion(Protocol):
+    """Lo que `ServicioPruebas` necesita de las calibraciones (plan 003 §3.4). Síncrono."""
+
+    def contexto(self, origen: str) -> dict:
+        """`{"vigente", "validacion", "cero"}` del origen; ver `RepoCalibraciones.contexto`."""
+        ...
+
+    def crear_cero(
+        self, origen: str, fuente: str, valores: dict, lecturas: int, dispersion: dict | None
+    ) -> tuple[str, datetime]:
+        """Guarda un cero y devuelve (id, creado_en)."""
+        ...
+
 
 class ServicioPruebas:
     """Control del dispositivo y de la prueba activa. Ver el plan 002 §3.4 para las reglas."""
@@ -81,10 +124,13 @@ class ServicioPruebas:
         repo: RepoPruebas,
         reloj=time.monotonic,
         ahora=lambda: datetime.now(UTC),
+        contexto: ContextoCalibracion | None = None,
     ):
+        # `contexto` None = comportamiento de la 002 (sin calibración asociada ni ceros)
         self._repo = repo
         self._reloj = reloj
         self._ahora = ahora
+        self._contexto = contexto
         # Sin objetos asyncio aquí: el servicio se construye fuera del bucle de eventos
         self._dispositivo: ConexionDispositivo | None = None
         self._info: Presentacion | None = None
@@ -98,6 +144,11 @@ class ServicioPruebas:
         self._descartadas_sin_prueba = 0
         self._ult_resumen = 0
         self._tarea: asyncio.Task | None = None
+        # Calibración (plan 003): procedimiento que bloquea iniciar/tarar, y captura en curso
+        self._procedimiento = None
+        self._captura: SeguimientoPrueba | None = None
+        self._captura_muestras: list[dict[str, int]] = []
+        self._captura_t_ms: list[int] = []
 
     # ----- Dispositivo -----
 
@@ -124,8 +175,31 @@ class ServicioPruebas:
         self._dispositivo = None
         self._info = None
         self._conectado_desde = None
+        self._captura = None
         if self._activa is not None:
             await self._finalizar(self._activa, EstadoPrueba.INTERRUMPIDA, enviar_detener=False)
+        if self._procedimiento is not None:
+            try:
+                await self._procedimiento.interrumpir("dispositivo_desconectado")
+            except Exception:  # noqa: BLE001 - un fallo del procedimiento no impide la desconexión
+                logger.warning("No se pudo interrumpir el procedimiento de calibración")
+
+    # ----- Procedimiento de calibración (plan 003 §3.4) -----
+
+    def bloquear(self, procedimiento) -> None:
+        """Marca un procedimiento en curso: `iniciar`, `tarar` y `vacio_posterior` se rechazan."""
+        self._procedimiento = procedimiento
+
+    def liberar(self, procedimiento) -> None:
+        """Quita el bloqueo si `procedimiento` es el que lo tiene."""
+        if self._procedimiento is procedimiento:
+            self._procedimiento = None
+
+    def _comprobar_procedimiento(self) -> None:
+        if self._procedimiento is not None:
+            raise ErrorDominio(
+                "procedimiento_en_curso", "Hay un procedimiento de calibración en curso", 409
+            )
 
     # ----- Mensajes entrantes -----
 
@@ -153,6 +227,9 @@ class ServicioPruebas:
             self._contar_invalida()
 
     def _procesar_muestra(self, msg: dict) -> None:
+        if self._captura is not None and msg.get("prueba_id") == self._captura.id:
+            self._procesar_muestra_captura(msg)
+            return
         if self._activa is None or msg.get("prueba_id") != self._activa.id:
             self._descartadas_sin_prueba += 1
             return
@@ -161,6 +238,16 @@ class ServicioPruebas:
             self._activa.registrar_invalida()
             return
         self._activa.registrar_valida(muestra.seq, self._reloj())
+
+    def _procesar_muestra_captura(self, msg: dict) -> None:
+        """Muestra de una captura: solo se guardan las válidas. Sin `await` (RNF-01)."""
+        muestra = validar_muestra(msg, self._info.origen)
+        if isinstance(muestra, str):
+            self._captura.registrar_invalida()
+            return
+        if self._captura.registrar_valida(muestra.seq, self._reloj()) == "valida":
+            self._captura_muestras.append(dict(muestra.celdas_crudo))
+            self._captura_t_ms.append(muestra.t_ms)
 
     def _procesar_respuesta(self, msg: dict) -> None:
         respuesta = parsear_respuesta(msg)
@@ -249,6 +336,92 @@ class ServicioPruebas:
             )
             return False
 
+    async def _asociar_calibracion(self, origen: str) -> dict:
+        """Calibración y cero que usará la prueba (plan 003 §3.4, RF-02, RF-03, RF-28).
+
+        Devuelve `{}` si no hay contexto o no se asocia nada (la etiqueta sale de `calibracion_para`).
+        Origen `real`: exige calibración vigente sana, validación rápida reciente y cero reciente
+        (409 si no se cumple). Origen `simulado`: se asocia solo si hay vigente y cero.
+        """
+        if self._contexto is None:
+            return {}
+        try:
+            ctx = await asyncio.to_thread(self._contexto.contexto, origen)
+        except Exception as error:  # noqa: BLE001 - se traduce a un error de dominio
+            logger.warning("No se pudo consultar la calibración (%s)", type(error).__name__)
+            raise ErrorDominio(
+                "postgres_no_disponible",
+                "No se pudo consultar la calibración en la base de datos",
+                503,
+            ) from None
+
+        vigente = ctx["vigente"]
+        cero = ctx["cero"]
+        if origen == "real":
+            self._validar_contexto_real(ctx, vigente, cero)
+        elif vigente is None or cero is None:
+            return {}
+        return {
+            "calibracion": f"cal-{vigente['version']}",
+            "calibracion_id": vigente["id"],
+            "cero_id": cero["id"],
+            "cero_usado": "anterior",
+        }
+
+    def _validar_contexto_real(self, ctx: dict, vigente, cero) -> None:
+        """Controles de RF-03 para iniciar una prueba con el dispositivo real, en este orden."""
+        if vigente is None:
+            raise ErrorDominio(
+                "sin_calibracion_vigente",
+                "No hay una calibración vigente para el dispositivo real",
+                409,
+            )
+        validacion = ctx["validacion"]
+        if vigente["en_duda"] or (validacion is not None and validacion["resultado"] == "falla"):
+            raise ErrorDominio(
+                "calibracion_en_duda",
+                "La calibración vigente está en duda: repetir la validación rápida",
+                409,
+            )
+        ahora = self._ahora()
+        limite = ahora - timedelta(hours=VALIDEZ_VALIDACION_H)
+        if (
+            validacion is None
+            or validacion["resultado"] != "pasa"
+            or validacion["terminada_en"] < limite
+        ):
+            raise ErrorDominio(
+                "validacion_rapida_requerida",
+                "Hace falta una validación rápida reciente que pase",
+                409,
+            )
+        if cero is None or (ahora - cero["creado_en"]).total_seconds() > ANTIGUEDAD_CERO_MAX_S:
+            raise ErrorDominio(
+                "cero_desactualizado",
+                "El cero del dispositivo es antiguo o no existe: volver a tarar",
+                409,
+            )
+
+    async def _guardar_cero(self, origen: str, fuente: str, respuesta: Respuesta) -> str:
+        """Registra el vacío medido como cero y devuelve su id. Fallo → 503 (sin cambiar estado)."""
+        try:
+            cero_id, _ = await asyncio.to_thread(
+                self._contexto.crear_cero,
+                origen,
+                fuente,
+                dict(respuesta.vacio_crudo),
+                respuesta.lecturas,
+                None,
+            )
+        except Exception as error:  # noqa: BLE001 - se traduce a un error de dominio
+            logger.warning("No se pudo registrar el cero (%s)", type(error).__name__)
+            raise ErrorDominio(
+                "postgres_no_disponible",
+                "No se pudo registrar el vacío en la base de datos",
+                503,
+            ) from None
+        return cero_id
+
     async def iniciar(self, condicion: int, duracion_s: float) -> dict:
         """Crea la prueba, envía `iniciar` al dispositivo y arranca el temporizador."""
         if self._activa is not None:
@@ -259,12 +432,15 @@ class ServicioPruebas:
             raise ErrorDominio("operacion_en_curso", "Hay otra operación en curso", 409)
         if self._dispositivo is None:
             raise ErrorDominio("dispositivo_no_conectado", "El dispositivo no está conectado", 409)
+        self._comprobar_procedimiento()
 
         # Se marca ocupado antes de cualquier `await`: con dos peticiones, solo una avanza
         self._ocupado = True
         try:
             info = self._info
-            calibracion = calibracion_para(info.origen)
+            # Con contexto, la calibración y el cero se resuelven antes de crear el registro
+            asociacion = await self._asociar_calibracion(info.origen)
+            calibracion = asociacion.get("calibracion", calibracion_para(info.origen))
             try:
                 prueba_id, inicio = await asyncio.to_thread(
                     self._repo.crear,
@@ -274,6 +450,9 @@ class ServicioPruebas:
                     calibracion,
                     info.firmware,
                     info.contrato,
+                    calibracion_id=asociacion.get("calibracion_id"),
+                    cero_id=asociacion.get("cero_id"),
+                    cero_usado=asociacion.get("cero_usado"),
                 )
             except Exception as error:  # noqa: BLE001 - se traduce a un error de dominio
                 logger.warning("No se pudo crear el registro de la prueba (%s)", type(error).__name__)
@@ -292,6 +471,9 @@ class ServicioPruebas:
                 calibracion=calibracion,
                 firmware=info.firmware,
                 contrato=info.contrato,
+                calibracion_id=asociacion.get("calibracion_id"),
+                cero_id=asociacion.get("cero_id"),
+                cero_usado=asociacion.get("cero_usado"),
             )
             # La prueba se registra en memoria antes de enviar `iniciar`
             self._activa = prueba
@@ -382,38 +564,190 @@ class ServicioPruebas:
             raise ErrorDominio("operacion_en_curso", "Hay otra operación en curso", 409)
         if self._dispositivo is None:
             raise ErrorDominio("dispositivo_no_conectado", "El dispositivo no está conectado", 409)
+        self._comprobar_procedimiento()
 
         self._ocupado = True
         try:
-            respuesta = await self._enviar_comando(
-                "tarar", TIMEOUT_TARA_S, lecturas=LECTURAS_TARA
-            )
-            if respuesta is None:
-                raise ErrorDominio(
-                    "dispositivo_sin_respuesta", "El dispositivo no confirmó la tara", 504
-                )
-            if (
-                respuesta.resultado != "terminado"
-                or respuesta.vacio_crudo is None
-                or respuesta.lecturas is None
-            ):
-                raise ErrorDominio(
-                    "dispositivo_rechazo",
-                    "El dispositivo rechazó la tara o no devolvió un vacío válido",
-                    502,
-                )
+            origen = self._info.origen
+            respuesta = await self._medir_vacio()
+            # Con contexto, el vacío se guarda como cero antes de tocar el estado (503 si falla)
+            cero_id = None
+            if self._contexto is not None:
+                cero_id = await self._guardar_cero(origen, "tara", respuesta)
             self._ultima_tara = self._ahora()
             self._ultimo_vacio = {
                 "vacio_crudo": dict(respuesta.vacio_crudo),
                 "lecturas": respuesta.lecturas,
             }
-            return {
+            resultado = {
                 "resultado": "terminado",
                 "ultima_tara": self._ultima_tara.isoformat(),
                 "vacio_crudo": dict(respuesta.vacio_crudo),
                 "lecturas": respuesta.lecturas,
             }
+            # Siempre presente (REST v1.2): `None` si no hay contexto de calibración
+            resultado["cero_id"] = cero_id
+            return resultado
         finally:
+            self._ocupado = False
+
+    async def _medir_vacio(self) -> Respuesta:
+        """Pide al dispositivo el vacío (`LECTURAS_TARA` lecturas). Devuelve la respuesta validada
+        o lanza 504 (sin confirmación) o 502 (rechazo o vacío inválido). No cambia el estado."""
+        respuesta = await self._enviar_comando("tarar", TIMEOUT_TARA_S, lecturas=LECTURAS_TARA)
+        if respuesta is None:
+            raise ErrorDominio("dispositivo_sin_respuesta", "El dispositivo no confirmó la tara", 504)
+        if (
+            respuesta.resultado != "terminado"
+            or respuesta.vacio_crudo is None
+            or respuesta.lecturas is None
+        ):
+            raise ErrorDominio(
+                "dispositivo_rechazo",
+                "El dispositivo rechazó la tara o no devolvió un vacío válido",
+                502,
+            )
+        return respuesta
+
+    async def vacio_posterior(self, prueba_id: str) -> dict:
+        """Mide el vacío al terminar una prueba y lo guarda como cero `posterior_prueba` (RF-04).
+
+        No cambia la última tara ni el último vacío. Una prueba solo admite un vacío posterior.
+        """
+        if self._activa is not None:
+            raise ErrorDominio(
+                "prueba_activa", "No se puede tarar durante una prueba", 409, self._activa.id
+            )
+        if self._ocupado:
+            raise ErrorDominio("operacion_en_curso", "Hay otra operación en curso", 409)
+        if self._dispositivo is None:
+            raise ErrorDominio("dispositivo_no_conectado", "El dispositivo no está conectado", 409)
+        self._comprobar_procedimiento()
+
+        self._ocupado = True
+        try:
+            try:
+                prueba = await asyncio.to_thread(self._repo.obtener, prueba_id)
+            except Exception as error:  # noqa: BLE001 - se traduce a un error de dominio
+                logger.warning("No se pudo consultar la prueba (%s)", type(error).__name__)
+                raise ErrorDominio(
+                    "postgres_no_disponible",
+                    "No se pudo consultar la prueba en la base de datos",
+                    503,
+                ) from None
+            if prueba is None:
+                raise ErrorDominio("prueba_no_encontrada", "No existe una prueba con ese id", 404)
+            if prueba["estado"] == EstadoPrueba.ACTIVA.value:
+                raise ErrorDominio(
+                    "prueba_activa", "La prueba aún está en curso", 409, prueba["id"]
+                )
+            if prueba["cero_id"] is None:
+                raise ErrorDominio(
+                    "prueba_sin_cero", "La prueba no tiene un cero de referencia", 409
+                )
+            if prueba["vacio_posterior_id"] is not None:
+                raise ErrorDominio(
+                    "vacio_ya_registrado", "La prueba ya tiene su vacío posterior", 409
+                )
+            # El cero se guarda siempre con el contexto de calibración (main.py lo pasa siempre)
+            if self._contexto is None:
+                raise RuntimeError("vacio_posterior necesita el contexto de calibración")
+
+            respuesta = await self._medir_vacio()
+            cero_id = await self._guardar_cero(prueba["origen"], "posterior_prueba", respuesta)
+            try:
+                await asyncio.to_thread(self._repo.asociar_vacio_posterior, prueba["id"], cero_id)
+            except Exception as error:  # noqa: BLE001 - se traduce a un error de dominio
+                logger.warning("No se pudo asociar el vacío posterior (%s)", type(error).__name__)
+                raise ErrorDominio(
+                    "postgres_no_disponible",
+                    "No se pudo asociar el vacío posterior a la prueba",
+                    503,
+                ) from None
+            return {
+                "prueba": {
+                    "id": prueba["id"],
+                    "cero_id": prueba["cero_id"],
+                    "cero_usado": "promedio",
+                    "vacio_posterior_id": cero_id,
+                },
+                "cero_id": cero_id,
+                "vacio_crudo": dict(respuesta.vacio_crudo),
+                "lecturas": respuesta.lecturas,
+            }
+        finally:
+            self._ocupado = False
+
+    async def capturar(self, duracion_s: float = CAPTURA_S) -> Captura:
+        """Adquiere muestras crudas durante `duracion_s` segundos sin crear registro (RF-10, RF-11).
+
+        Usa las mismas guardas que `tarar`. Envía `iniciar` con un UUID propio, espera la
+        duración, deja la captura cerrada **antes** de enviar `detener` y comprueba que el
+        dispositivo siga conectado (si se desconectó, `dispositivo_no_conectado`).
+        """
+        if self._activa is not None:
+            raise ErrorDominio(
+                "prueba_activa", "No se puede capturar durante una prueba", 409, self._activa.id
+            )
+        if self._ocupado:
+            raise ErrorDominio("operacion_en_curso", "Hay otra operación en curso", 409)
+        conn = self._dispositivo
+        if conn is None:
+            raise ErrorDominio("dispositivo_no_conectado", "El dispositivo no está conectado", 409)
+
+        self._ocupado = True
+        try:
+            info = self._info
+            captura_id = str(uuid.uuid4())
+            # Seguimiento solo para contar: una captura no tiene condición ni registro
+            seguimiento = SeguimientoPrueba(
+                id=captura_id,
+                condicion=0,
+                duracion_s=duracion_s,
+                inicio=self._ahora(),
+                origen=info.origen,
+                calibracion=calibracion_para(info.origen),
+                firmware=info.firmware,
+                contrato=info.contrato,
+            )
+            self._captura_muestras = []
+            self._captura_t_ms = []
+            self._captura = seguimiento
+            respuesta = await self._enviar_comando("iniciar", TIMEOUT_INICIAR_S, captura_id)
+            if respuesta is None or respuesta.resultado != "aceptado":
+                self._captura = None
+                if respuesta is None:
+                    raise ErrorDominio(
+                        "dispositivo_sin_respuesta",
+                        "El dispositivo no confirmó el inicio de la captura",
+                        504,
+                    )
+                raise ErrorDominio(
+                    "dispositivo_rechazo",
+                    "El dispositivo rechazó el inicio de la captura",
+                    502,
+                )
+
+            await asyncio.sleep(duracion_s)
+            self._captura = None
+            if self._dispositivo is not conn:
+                raise ErrorDominio(
+                    "dispositivo_no_conectado",
+                    "El dispositivo se desconectó durante la captura",
+                    409,
+                )
+            respuesta = await self._enviar_comando("detener", TIMEOUT_DETENER_S, captura_id)
+            if respuesta is None or respuesta.resultado != "aceptado":
+                logger.warning("El dispositivo no confirmó el fin de la captura")
+
+            return Captura(
+                id=captura_id,
+                muestras=self._captura_muestras,
+                t_ms=self._captura_t_ms,
+                contadores=seguimiento.contadores.a_dict(seguimiento.frecuencia_hz()),
+            )
+        finally:
+            self._captura = None
             self._ocupado = False
 
     async def arrancar(self) -> None:

@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 
 from app.acquisition.servicio import ServicioPruebas
+from app.api.calibraciones import Calibraciones
 
 router = APIRouter()
 
@@ -40,11 +41,17 @@ async def detener_prueba(prueba_id: UUID, servicio: Servicio) -> dict:
     return await servicio.detener(str(prueba_id))
 
 
+@router.post("/pruebas/{prueba_id}/vacio")
+async def vacio_posterior(prueba_id: UUID, servicio: Servicio) -> dict:
+    return await servicio.vacio_posterior(str(prueba_id))
+
+
 @router.post("/dispositivo/tarar")
 async def tarar(servicio: Servicio) -> dict:
     return await servicio.tarar()
 
 
 @router.get("/estado")
-async def estado(servicio: Servicio) -> dict:
-    return servicio.estado()
+async def estado(servicio: Servicio, calibraciones: Calibraciones) -> dict:
+    # Bloque de calibración y cero (REST v1.2): la consulta a PostgreSQL tiene tope de 1 s
+    return {**servicio.estado(), **await calibraciones.estado()}

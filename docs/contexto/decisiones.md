@@ -25,9 +25,12 @@ Formato:
 4. Ids de calibraciones y validaciones los da PostgreSQL; los UUID de cada captura interna los genera el backend
    (desviación menor de la spec §6, aceptada).
 5. Etiqueta de calibración en la prueba: `cal-<versión>`; sin endpoint para hacer vigente a mano (RF-24 automático).
-6. **Umbral de COP en validación: 8 mm** (la spec proponía 5 mm; igual a la tolerancia de colocación ±5 mm, riesgo R2).
+6. **Estabilidad de la captura de la persona: 0.5 % de su peso de referencia** (añadido en la implementación,
+   2026-12-13): una persona de pie se balancea y con 0.05 kg sus capturas se rechazarían siempre (lo detectó la
+   verificación C10). Las capturas con pesa siguen con 0.05 kg.
+7. **Umbral de COP en validación: 8 mm** (la spec proponía 5 mm; igual a la tolerancia de colocación ±5 mm, riesgo R2).
    Peso: 2 % en validación y con la persona, sin cambios.
-7. Migraciones nuevas `0002` y `0003`; `0001` intacta; REST v1.1 → v1.2 aditivo; verificación E2E ampliada (C01–C15).
+8. Migraciones nuevas `0002` y `0003`; `0001` intacta; REST v1.1 → v1.2 aditivo; verificación E2E ampliada (C01–C15).
 **Consecuencias:** si la primera calibración real no cumple los umbrales, se revisa el modelo en una spec nueva; los crudos
 quedan guardados para recalcular (RF-27).
 

@@ -1,7 +1,7 @@
-# REST v1 — versión 1.1 — 2026-12-12
+# REST v1 — versión 1.2 — 2026-12-13
 
 Contrato de la API REST del backend (FastAPI). Lo cumplen el backend (`backend/app/api/`) y el frontend (`frontend/src/app/core/services/`).
-Este documento solo cubre el recurso de salud y el control de pruebas; el resto de recursos se añadirán en sus specs.
+Este documento cubre el recurso de salud, el control de pruebas (spec 002) y la calibración y la validación rápida (spec 003); el resto de recursos se añadirán en sus specs.
 
 ## `GET /health`
 
@@ -148,6 +148,23 @@ La validación de entrada (`422`) usa el formato estándar de FastAPI `{"detail"
 | `dispositivo_rechazo` | 502 | El ESP32 respondió con un error al comando, o respondió `terminado` a `tarar` sin un vacío válido. En `POST /pruebas` incluye `prueba_id` (registro `fallida`). | `POST /pruebas`, `POST /dispositivo/tarar` |
 | `dispositivo_sin_respuesta` | 504 | El ESP32 no respondió a tiempo. En `POST /pruebas` incluye `prueba_id` (registro `fallida`). | `POST /pruebas`, `POST /dispositivo/tarar` |
 | `prueba_no_activa` | 409 | No hay prueba activa, o el `id` no corresponde a la activa. | `POST /pruebas/{id}/detener` |
+| `sin_calibracion_vigente` | 409 | No hay calibración vigente para el origen del dispositivo. | `POST /pruebas`, `POST /validaciones-rapidas` |
+| `calibracion_en_duda` | 409 | La calibración vigente está en duda tras una validación rápida fallida. | `POST /pruebas` |
+| `validacion_rapida_requerida` | 409 | Falta una validación rápida válida (menos de 12 h). | `POST /pruebas` |
+| `cero_desactualizado` | 409 | El cero de origen `real` tiene más de 300 s de antigüedad. Solo aplica al origen `real`. | `POST /pruebas` |
+| `procedimiento_en_curso` | 409 | Ya hay un procedimiento de calibración o validación en curso. | `POST /calibraciones`, `POST /validaciones-rapidas`, `POST /pruebas`, `POST /dispositivo/tarar`, `POST /pruebas/{id}/vacio` |
+| `procedimiento_no_activo` | 409 | El procedimiento está incompleto o terminado y no se reanuda. | `POST .../capturas`, `POST .../abandonar` |
+| `paso_inesperado` | 409 | El paso enviado no es el siguiente. Incluye `esperado`. | `POST .../capturas` |
+| `calibracion_no_vigente` | 409 | La calibración no está vigente. | `POST /calibraciones/{id}/retirar` |
+| `calibracion_no_aceptada` | 409 | Solo servicio interno (RF-22): una calibración no aceptada no puede marcarse como vigente. No se expone por la API. | — |
+| `prueba_sin_cero` | 409 | La prueba no tiene cero asociado. | `POST /pruebas/{id}/vacio` |
+| `vacio_ya_registrado` | 409 | La prueba ya tiene su vacío posterior registrado. | `POST /pruebas/{id}/vacio` |
+| `procedimiento_no_encontrado` | 404 | No existe el procedimiento indicado. | `POST .../capturas` |
+| `calibracion_no_encontrada` | 404 | No existe la calibración indicada. | `GET /calibraciones/{id}`, `POST /calibraciones/{id}/abandonar`, `POST /calibraciones/{id}/retirar` |
+| `validacion_no_encontrada` | 404 | No existe la validación indicada. | `GET /validaciones-rapidas/{id}`, `POST /validaciones-rapidas/{id}/abandonar` |
+| `prueba_no_encontrada` | 404 | No existe la prueba indicada. | `POST /pruebas/{id}/vacio` |
+| `peso_referencia_requerido` | 422 | En el paso `P:carga` falta `peso_referencia_kg`. | `POST /calibraciones/{id}/capturas` |
+| `calibracion_no_guardada` | 503 | La calibración terminó pero PostgreSQL falló; se reintenta y aparece en `GET /estado`, `pendientes_de_guardar`. | `POST /calibraciones/{id}/capturas` |
 | (validación) | 422 | Cuerpo o parámetros no válidos (formato FastAPI `{"detail":[…]}`). | Todos los endpoints con entrada |
 
 ### Ejemplos de error
@@ -200,8 +217,109 @@ Ejemplo de `422` por validación (`POST /pruebas` con `condicion` fuera de rango
 {"detail":[{"type":"less_than_equal","loc":["body","condicion"],"msg":"Input should be less than or equal to 4","input":5}]}
 ```
 
+## Calibración y validación rápida (v1.2)
+
+Aditivo sobre v1.1. Estos endpoints son **públicos** mientras rija D-006 (sin inicio de sesión). Las fechas son ISO 8601 en UTC.
+Todos los ejemplos de este apartado usan valores **SIMULADOS** (inventados para ilustrar la forma, no son mediciones).
+
+### Cambios en recursos existentes
+
+- **`POST /dispositivo/tarar`:** además de `resultado`, `ultima_tara`, `vacio_crudo` y `lecturas`, devuelve `cero_id` (UUID del cero registrado en PostgreSQL). Si PostgreSQL no puede guardar el cero: `503 postgres_no_disponible` (la tara no se da por válida). Error nuevo: `409 procedimiento_en_curso`.
+- **`GET /estado`:** añade dos claves de primer nivel (las existentes no cambian): `calibracion` y `cero`.
+
+```json
+"calibracion": {"disponible": true,
+  "vigente": {"real": null,
+              "simulado": {"id":"<uuid>","version":3,"origen":"simulado","creada_en":"<iso>","en_duda":false,
+                           "validacion_rapida":{"id":"<uuid>","resultado":"pasa","fecha":"<iso>","valida_hasta":"<iso>","vigente":true}}},
+  "en_curso": null,
+  "pendientes_de_guardar": []},
+"cero": {"real": null, "simulado": {"id":"<uuid>","creado_en":"<iso>","antiguedad_s":42.1,"fuente":"tara"}}
+```
+
+  - `en_curso` vale `{"tipo":"calibracion"|"validacion_rapida","id":"<uuid>","siguiente_paso":"A3:carga"}` o `null`.
+  - `validacion_rapida` es `null` si no hay ninguna para esa calibración; `vigente` es `true` si pasó hace menos de 12 h.
+  - `pendientes_de_guardar` lista los ids de calibraciones terminadas que PostgreSQL no pudo guardar (se reintenta).
+  - Si PostgreSQL no responde en 1 s: `"calibracion": {"disponible": false}` y `"cero": null`.
+- **Objeto `prueba` (aditivo):** `calibracion` pasa a ser una etiqueta: `"SIMULADO"`, `"sin_calibracion"` o `"cal-<versión>"`. Se añaden `calibracion_id` (UUID o `null`), `cero_id` (UUID o `null`) y `cero_usado` (`"anterior"` | `"promedio"` | `null`).
+- **`POST /pruebas`:** nuevos `409`, en este orden de comprobación: `sin_calibracion_vigente`, `calibracion_en_duda`, `validacion_rapida_requerida`, `cero_desactualizado` (solo para el origen `real`) y `procedimiento_en_curso`.
+
+### Medición del vacío posterior
+
+**`POST /pruebas/{id}/vacio`** (RF-04, sin cuerpo): mide el vacío con el comando `tarar` del dispositivo (30 lecturas), lo registra como cero con `fuente = "posterior_prueba"` y lo asocia a la prueba (`cero_usado = "promedio"`).
+
+- **Éxito:** `200 OK` con `{"prueba": {…}, "cero_id": "<uuid>", "vacio_crudo": {…}, "lecturas": 30}`.
+
+```json
+{"prueba":{"id":"3f2c9a1e-7b4d-4e8a-9c1f-2a6d5b8e0f11","condicion":1,"duracion_s":30.0,"estado":"detenida",
+ "calibracion":"cal-3","calibracion_id":"7d1e0b2a-4c3f-4a5b-8e6d-9f0a1b2c3d4e","cero_id":"a1b2c3d4-0000-4000-8000-000000000001","cero_usado":"promedio"},
+ "cero_id":"b2c3d4e5-0000-4000-8000-000000000002",
+ "vacio_crudo":{"C1":120010.2,"C2":-84990.8,"C3":40005.6,"C4":-15002.3},"lecturas":30}
+```
+
+- **Errores:** `404 prueba_no_encontrada`; `409 prueba_activa` (la prueba sigue activa o hay otra); `409 prueba_sin_cero` (la prueba no tiene cero asociado); `409 vacio_ya_registrado`; y los de `POST /dispositivo/tarar` (`dispositivo_no_conectado`, `procedimiento_en_curso`, `operacion_en_curso`, `502 dispositivo_rechazo`, `504 dispositivo_sin_respuesta`, `503 postgres_no_disponible`).
+
+### Calibración
+
+| Recurso | Cuerpo / éxito | Errores |
+|---|---|---|
+| `GET /calibraciones/procedimiento` | `200` `{"coordenadas":{…texto y apoyos…},"captura_s":4.0,"posiciones":{"ajuste":[{"id":"A1","x_mm":-200,"y_mm":200,"pesa":"20lb"},…],"validacion":[…],"rapida":["A5","A3","A7"]},"pesas":["20lb","10lb"],"umbrales":{…},"modelo":"polinomio_posicion_v1"}` | — |
+| `POST /calibraciones` | Cuerpo `{"sensibilidad_aprox":{"C1":21000,"C2":-19500,"C3":22500,"C4":-20500},"pesas":{"20lb":9.072,"10lb":4.536}}` (4 números finitos distintos de 0; masas finitas y > 0). `201 {"procedimiento": {…}}` | `422`; `409 dispositivo_no_conectado`; `409 prueba_activa`; `409 procedimiento_en_curso`; `409 operacion_en_curso`; `503 postgres_no_disponible` |
+| `POST /calibraciones/{id}/capturas` | Cuerpo `{"paso":"A1:carga","peso_referencia_kg":70.0,"incertidumbre_kg":0.1}` (los dos últimos solo en el paso `P:carga`; la incertidumbre por defecto es 0.1). `200 {"captura":{…},"procedimiento":{…},"resultado":null\|{…calibración…}}`. Dura unos 4 s; en la última captura el servidor ajusta y `resultado` trae la calibración terminada | `404 procedimiento_no_encontrado`; `409 procedimiento_no_activo` (incompleta o terminada; **no se reanuda**); `409 paso_inesperado` (incluye `esperado`); `422 peso_referencia_requerido`; `409 dispositivo_no_conectado`; `502`/`504` (el paso queda pendiente); `503 calibracion_no_guardada` (terminó pero PostgreSQL falló; se reintenta y `GET /estado` la lista en `pendientes_de_guardar`) |
+| `POST /calibraciones/{id}/abandonar` | Cuerpo `{"motivo":"texto"}` (opcional). `200 {"calibracion": {…estado "incompleta"…}}` | `404 calibracion_no_encontrada`; `409 procedimiento_no_activo` |
+| `GET /calibraciones` | `200 {"calibraciones":[{"id","version","creada_en","origen","estado","vigente","en_duda","reemplazada","metricas_resumen"}…]}` (más reciente primero) | `503` |
+| `GET /calibraciones/{id}?incluir_crudos=false` | `200 {"calibracion":{…ficha completa…}}`. Con `incluir_crudos=true` añade las lecturas individuales de cada captura | `404 calibracion_no_encontrada` |
+| `POST /calibraciones/{id}/retirar` | Cuerpo `{"motivo":"texto no vacío"}`. `200 {"calibracion":{…vigente false, retirada_en, motivo_retirada…}}` | `404 calibracion_no_encontrada`; `409 calibracion_no_vigente`; `422` |
+
+Ejemplo de `201 POST /calibraciones` (**SIMULADO**):
+
+```json
+{"procedimiento":{"id":"8e9f0a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b","tipo":"calibracion","estado":"en_curso","completados":0,"total":45,
+ "siguiente_paso":{"id":"A1:vacio_ant","tipo":"vacio_ant","posicion":null,"pesa":null,"indicacion":"Deja la plataforma libre de carga."}}}
+```
+
+**Objeto *procedimiento*:** `{"id","tipo":"calibracion"|"validacion_rapida","estado":"en_curso"|"incompleta"|"terminado","completados":3,"total":45,"siguiente_paso":{"id":"A2:vacio_ant","tipo":"vacio_ant","posicion":{"id":"A2","x_mm":0,"y_mm":200}|null,"pesa":"20lb"|null,"indicacion":"texto en español"}|null}`.
+
+**Objeto *captura*:** `{"paso":"A1:carga","valida":true,"motivos":[],"lecturas":40,"media":{"C1":…},"desviacion":{"C1":…},"dispersion_kg":0.003,"deriva_kg":null}`. Con `valida:false` y `motivos` distinto de `[]` la captura se rechaza: la respuesta sigue siendo `200` (no es un error) y el paso se repite. Límite de `dispersion_kg`: 0.05 kg con pesa; en `P:carga`, 0.5 % del `peso_referencia_kg` (D-010).
+
+### Validación rápida
+
+| Recurso | Cuerpo / éxito | Errores |
+|---|---|---|
+| `POST /validaciones-rapidas` | Sin cuerpo. Usa la calibración vigente del origen del dispositivo y su masa verificada de `20lb`. `201 {"procedimiento":{…tipo "validacion_rapida", total 9…}}` | `409 sin_calibracion_vigente`; los de `POST /calibraciones` |
+| `POST /validaciones-rapidas/{id}/capturas` | Cuerpo `{"paso":"A5:vacio_ant"}`. `200 {"captura":{…},"procedimiento":{…},"resultado":null\|{…validación…}}` | Los de calibración |
+| `POST /validaciones-rapidas/{id}/abandonar` | `200 {"validacion":{…estado "incompleta"…}}` | `404 validacion_no_encontrada`; `409 procedimiento_no_activo` |
+| `GET /validaciones-rapidas` | `200 {"validaciones":[…]}` | `503` |
+| `GET /validaciones-rapidas/{id}` | `200 {"validacion":{…}}` | `404 validacion_no_encontrada` |
+
+**Objeto *validación*:** `id`, `creada_en`, `terminada_en`, `calibracion_id`, `origen`, `estado` (`en_curso`|`incompleta`|`terminada`), `resultado` (`pasa`|`falla`|`null`), `posiciones` (ids y coordenadas usadas), `capturas`, `errores` (por posición: `error_kg`, `error_pct`, `error_cop_mm`), `umbrales` (`peso_pct`, `cop_mm`), `valida_hasta` (si pasa: `terminada_en` + 12 h).
+Efecto sobre la calibración: `falla` → `en_duda = true`; `pasa` → `en_duda = false`.
+
+### Sistema de coordenadas del COP
+
+- Los 4 apoyos forman un **cuadrado de 500 mm de lado** (separación C1–C2 y C1–C4 = 500 mm).
+- **Origen** en el centro de los 4 apoyos. Montaje vista superior: `C3 C2 / C4 C1`.
+- **+x** hacia C1/C2 (derecha) y **+y** hacia C2/C3 (arriba), en mm.
+- Apoyos: C1 (+250, −250), C2 (+250, +250), C3 (−250, +250), C4 (−250, −250).
+- La persona mira hacia el lado C2–C3 (+y): **AP = eje y** (+ anterior) y **ML = eje x** (+ derecha de la persona).
+- Malla de ajuste (3×3, marcada físicamente, tolerancia de colocación ±5 mm): `A1 (−200, 200)`, `A2 (0, 200)`, `A3 (200, 200)`, `A4 (200, 0)`, `A5 (0, 0)`, `A6 (−200, 0)`, `A7 (−200, −200)`, `A8 (0, −200)`, `A9 (200, −200)`, con pesa `20lb`.
+- Validación: `V1 (−100, 100)`, `V2 (100, 100)`, `V3 (100, −100)`, `V4 (−100, −100)` con `20lb`; `V5 (0, 0)` con `10lb`.
+- Validación rápida: `A5`, `A3` y `A7` con `20lb`.
+- Pesas nominales (referencia; la masa **verificada** la entrega la persona al crear la calibración): `20lb` = 9.072 kg, `10lb` = 4.536 kg.
+
+### Ficha de la calibración
+
+Objeto devuelto en `GET /calibraciones/{id}` (y en los `resultado` de las capturas terminadas). Campos:
+`id`, `version`, `creada_en`, `terminada_en`, `origen` (`real` | `simulado`; las simuladas son **SIMULADA** de forma permanente, RF-16), `firmware`, `estado` (`en_curso` | `incompleta` | `aceptada` | `rechazada`), `motivo`, `vigente`, `en_duda`, `reemplazada`, `retirada_en`, `motivo_retirada`, `coordenadas` (texto de RF-06 y apoyos), `posiciones` (ajuste y validación con su pesa), `pesas` (`{"20lb":{"masa_verificada_kg":…}}`), `tolerancia_colocacion_mm`, `sensibilidad_aprox`, `modelo` (`tipo`, `parametros`, `software_ajuste`), `umbrales`, `metricas`, `criterios_fallidos`, `persona` (`peso_referencia_kg`, `incertidumbre_kg`; sin identidad), `rechazos`, `repetibilidad_referencia_pct`, `capturas` (por captura: `paso`, `posicion`, `pesa`, `masa_verificada_kg`, `media`, `desviacion`, `lecturas`; con `incluir_crudos=true`, además `muestras` por celda), `duracion_ajuste_s`.
+
+- **Modelo `polinomio_posicion_v1`:** `parametros` contiene `sensibilidad` (por celda, en cuentas por kg), `coef_peso` (6 términos), `coef_x` y `coef_y` (3 términos cada uno). Con `u = clamp(x̂/250, −1.2, 1.2)` y `v = clamp(ŷ/250, −1.2, 1.2)`:
+  `peso_kg = Q·(cw0 + cw1·u + cw2·v + cw3·u² + cw4·v² + cw5·u·v)`, `cop_x = cx0 + cx1·u + cx2·v` y `cop_y = cy0 + cy1·u + cy2·v` (mm).
+  `Q` es la suma de kg equivalentes por celda; si `peso_kg` < 2 kg el COP no está definido (`null`).
+- **`repetibilidad_referencia_pct`** (`0.5`): referencia documental de la repetibilidad observada con cero antes y después (RNF-06). Los umbrales de RF-20 deben ser mayores que esta cifra; **no es un criterio de aceptación**.
+
 ## Cambios
 
+- **1.2 (2026-12-13): aditivo.** Recursos nuevos de calibración, validación rápida y vacío posterior; claves nuevas `calibracion` y `cero` en `GET /estado`; campos nuevos del objeto `prueba`; `cero_id` en `POST /dispositivo/tarar`; nuevos `409`. El contrato ESP32↔backend no cambia.
 - **1.1 (2026-12-12):** aditivo. Añade `POST /pruebas`, `POST /pruebas/{id}/detener`, `POST /dispositivo/tarar` y `GET /estado`, con el objeto `prueba`, el formato de error `{"error":{...}}` y los 8 códigos de error descritos. `GET /health` no cambia. Ajusta la frase inicial del documento.
 - **1.1 (2026-12-12, ajustada antes de su integración por la enmienda de la spec 003, D-009):** `POST /dispositivo/tarar` devuelve `vacio_crudo` y `lecturas`; `GET /estado` elimina `dispositivo.calibracion` y añade `dispositivo.ultimo_vacio`.
 - **1.0 (2026-12-12):** primera versión del contrato. Define `GET /health` con los campos `estado`, `postgres` y `mongo`. Sustituye al `{"status": "ok"}` del esqueleto.

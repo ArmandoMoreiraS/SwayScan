@@ -17,11 +17,14 @@ import pytest
 
 @pytest.fixture(autouse=True)
 def servicio_en_memoria():
-    from falsos import RepoMemoria
+    from falsos import RepoCalibracionesMemoria, RepoMemoria
 
+    from app.acquisition.calibracion import ServicioCalibracion
     from app.acquisition.servicio import ServicioPruebas
     from app.main import app
 
     servicio = ServicioPruebas(RepoMemoria())
     app.state.servicio = servicio
+    # Servicio de calibración en memoria (plan 003 T17)
+    app.state.calibraciones = ServicioCalibracion(servicio, RepoCalibracionesMemoria())
     return servicio

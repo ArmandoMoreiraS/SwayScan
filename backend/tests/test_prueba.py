@@ -122,6 +122,9 @@ def test_a_dict_activa_tiene_claves_del_contrato_rest():
         "firmware",
         "contrato_dispositivo",
         "contadores",
+        "calibracion_id",
+        "cero_id",
+        "cero_usado",
     }
     assert prueba["estado"] == "activa"
     assert prueba["fin"] is None
@@ -137,6 +140,33 @@ def test_a_dict_activa_tiene_claves_del_contrato_rest():
         "frecuencia_hz",
     }
     assert prueba["contadores"]["frecuencia_hz"] is None
+
+
+def test_ids_de_calibracion_por_defecto_son_none():
+    prueba = _seguimiento().a_dict(EstadoPrueba.ACTIVA, None)
+    assert prueba["calibracion_id"] is None
+    assert prueba["cero_id"] is None
+    assert prueba["cero_usado"] is None
+
+
+def test_a_dict_expone_ids_de_calibracion_y_cero():
+    seg = SeguimientoPrueba(
+        id=str(uuid.uuid4()),
+        condicion=1,
+        duracion_s=30.0,
+        inicio=datetime.now(UTC),
+        origen="real",
+        calibracion="cal-3",
+        firmware="fw-1",
+        contrato="1.0",
+        calibracion_id="11111111-1111-1111-1111-111111111111",
+        cero_id="22222222-2222-2222-2222-222222222222",
+        cero_usado="anterior",
+    )
+    prueba = seg.a_dict(EstadoPrueba.ACTIVA, None)
+    assert prueba["calibracion_id"] == "11111111-1111-1111-1111-111111111111"
+    assert prueba["cero_id"] == "22222222-2222-2222-2222-222222222222"
+    assert prueba["cero_usado"] == "anterior"
 
 
 def test_a_dict_redondea_frecuencia_a_dos_decimales():

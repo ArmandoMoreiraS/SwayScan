@@ -35,7 +35,13 @@ def test_estado_sin_dispositivo(servicio_en_memoria):
         r = cliente.get("/estado")
     assert r.status_code == 200
     datos = r.json()
-    assert set(datos) == {"dispositivo", "prueba_activa", "descartadas_sin_prueba"}
+    assert set(datos) == {
+        "dispositivo",
+        "prueba_activa",
+        "descartadas_sin_prueba",
+        "calibracion",
+        "cero",
+    }
     assert set(datos["dispositivo"]) == {
         "conectado",
         "firmware",
@@ -56,6 +62,14 @@ def test_estado_sin_dispositivo(servicio_en_memoria):
     }
     assert datos["prueba_activa"] is None
     assert datos["descartadas_sin_prueba"] == 0
+    # Sin calibración ni ceros en la base de datos (memoria): ambos orígenes vacíos
+    assert datos["calibracion"] == {
+        "disponible": True,
+        "vigente": {"real": None, "simulado": None},
+        "en_curso": None,
+        "pendientes_de_guardar": [],
+    }
+    assert datos["cero"] == {"real": None, "simulado": None}
 
 
 def test_estado_con_dispositivo(servicio_en_memoria):
@@ -163,6 +177,16 @@ def test_tarar_devuelve_200(servicio_en_memoria):
     assert datos["ultima_tara"] is not None
     assert set(datos["vacio_crudo"]) == {"C1", "C2", "C3", "C4"}
     assert datos["lecturas"] >= 1
+    # Sin contexto de calibración (fixture de la 002) no hay cero que registrar
+    assert datos["cero_id"] is None
+
+
+def test_tarar_con_contexto_devuelve_cero_id(servicio_en_memoria):
+    _conectar(servicio_en_memoria)
+    servicio_en_memoria._contexto = app.state.calibraciones._repo
+    with TestClient(app) as cliente:
+        datos = cliente.post("/dispositivo/tarar").json()
+    uuid.UUID(datos["cero_id"])
 
 
 def test_tarar_guarda_el_vacio_en_estado(servicio_en_memoria):
@@ -222,6 +246,20 @@ def test_error_de_dominio_tiene_forma_uniforme(servicio_en_memoria):
     error = r.json()["error"]
     assert set(error) >= {"codigo", "mensaje"}
     assert isinstance(error["mensaje"], str)
+
+
+def test_vacio_posterior_prueba_desconocida_404(servicio_en_memoria):
+    _conectar(servicio_en_memoria)
+    with TestClient(app) as cliente:
+        r = cliente.post(f"/pruebas/{uuid.uuid4()}/vacio")
+    assert r.status_code == 404
+    assert r.json()["error"]["codigo"] == "prueba_no_encontrada"
+
+
+def test_vacio_posterior_con_id_no_uuid_422(servicio_en_memoria):
+    with TestClient(app) as cliente:
+        r = cliente.post("/pruebas/no-es-uuid/vacio")
+    assert r.status_code == 422
 
 
 def test_health_sigue_con_tres_claves(monkeypatch):

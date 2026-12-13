@@ -17,6 +17,16 @@ calibración `SIMULADO` al registro de la prueba. `tarar` responde con un vacío
 Sirve solo para comprobar el flujo del backend (presentación, comandos, muestras, descartes). No es una señal
 representativa de la plataforma ni de una evaluación.
 
+**Mecánica SIMULADA (spec 003, plan §3.5).** Por defecto (`senal = "senoidal"`) el simulador emite la senoidal
+anterior y `tarar` responde `VACIO_SIM`; ese comportamiento no cambia. Tras `quitar_pesa()`, `colocar_pesa()` o
+`colocar_persona()` la señal pasa a `senal = "mecanica"`: los crudos salen de `Mecanica`, una mecánica **SIMULADA**
+(valores inventados, no son de la plataforma): cero y sensibilidad por celda, pérdida de carga que depende de la
+posición (centro +15 % frente a las esquinas), factor por celda, deriva del cero y ruido gaussiano con semilla fija.
+Escenarios SIMULADOS de verificación: deriva excesiva (`configurar(deriva_cuentas_por_s={"C1": 400.0})`), ruido
+excesivo (`configurar(ruido_cuentas=2000.0)`) y cambio de mecánica (`cambiar_mecanica(factor_celda={"C1": 1.25})`).
+La pesa virtual (`colocar_pesa`) y la persona SIMULADA (`colocar_persona`, COP que oscila ±15 mm alrededor de
+(10, −5) mm a 0,3 Hz) son también SIMULADAS.
+
 Uso (desde la raíz del repositorio):
 
     python scripts/simulador_esp32.py --url ws://127.0.0.1:8000/ws/dispositivo [--modo normal] [--hz 10]
@@ -33,7 +43,9 @@ import asyncio
 import json
 import logging
 import math
+import random
 import time
+from dataclasses import dataclass, field, fields
 
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
@@ -85,6 +97,77 @@ CONTADORES = ("validas", "invalidas", "saltadas", "duplicadas", "fuera_de_orden"
 
 log = logging.getLogger("simulador_esp32")
 
+# ---------------------------------------------------------------------------------------------------------------
+# Mecánica SIMULADA (plan 003 §3.5). TODOS LOS VALORES DE ESTA SECCIÓN SON SIMULADOS: son inventados para probar
+# el backend y el ajuste; no son de la plataforma real ni de `firmware/calibracion/resultados/`.
+# ---------------------------------------------------------------------------------------------------------------
+CELDAS = ("C1", "C2", "C3", "C4")
+# Apoyos a ±250 mm del centro (SIMULADO, plan 003 §3.1): C1 (+,−), C2 (+,+), C3 (−,+), C4 (−,−).
+SEMILADO_MM = 250.0
+# Radio de referencia de la pérdida de carga en el centro: g(x,y) = 1 + A·(1 − (x²+y²)/(2·200²)).
+RADIO_PERDIDA_MM = 200.0
+# Rango de cuentas del HX711 (24 bits con signo).
+CRUDO_MIN = -8388608
+CRUDO_MAX = 8388607
+# Semilla fija del ruido gaussiano (reproducible entre ejecuciones).
+SEMILLA_RUIDO = 12345
+# Persona SIMULADA: el COP oscila ±15 mm alrededor de (10, −5) mm a 0,3 Hz.
+PERSONA_CENTRO_MM = (10.0, -5.0)
+PERSONA_AMPLITUD_MM = 15.0
+PERSONA_FRECUENCIA_HZ = 0.3
+
+
+def phi(x_mm: float, y_mm: float) -> dict[str, float]:
+    """Pesos estáticos SIMULADOS de una carga unitaria en (x, y) mm (plan 003 §3.1). Suman 1."""
+    u = x_mm / SEMILADO_MM
+    v = y_mm / SEMILADO_MM
+    return {
+        "C1": (1 + u) * (1 - v) / 4,
+        "C2": (1 + u) * (1 + v) / 4,
+        "C3": (1 - u) * (1 + v) / 4,
+        "C4": (1 - u) * (1 - v) / 4,
+    }
+
+
+def ganancia(x_mm: float, y_mm: float, perdida_centro: float) -> float:
+    """g(x,y) SIMULADA = 1 + A·(1 − (x²+y²)/(2·200²)): el centro responde más que las esquinas."""
+    return 1 + perdida_centro * (1 - (x_mm * x_mm + y_mm * y_mm) / (2 * RADIO_PERDIDA_MM**2))
+
+
+@dataclass
+class Mecanica:
+    """Mecánica SIMULADA de la plataforma. **SIMULADO:** todos los valores son inventados, no son medidas.
+
+    `crudo(t_s, carga)` con `carga = (masa_kg, x_mm, y_mm)` o `None` (sin carga):
+        c_i = round(cero_i + deriva_i·t_s + sens_i·factor_i·masa·φ_i(x,y)·g(x,y) + ruido), recortado a 24 bits.
+    """
+
+    cero: dict = field(default_factory=lambda: dict(CERO_SIM))
+    sensibilidad: dict = field(default_factory=lambda: dict(SENS_SIM))
+    perdida_centro: float = 0.15
+    factor_celda: dict = field(default_factory=lambda: {c: 1.0 for c in CELDAS})
+    deriva_cuentas_por_s: dict = field(default_factory=lambda: {c: 0.0 for c in CELDAS})
+    ruido_cuentas: float = 15.0
+    _rng: random.Random = field(default_factory=lambda: random.Random(SEMILLA_RUIDO), repr=False)
+
+    def crudo(self, t_s: float, carga: tuple[float, float, float] | None) -> dict[str, int]:
+        """Crudos enteros SIMULADOS. Con `ruido_cuentas = 0` el resultado es determinista."""
+        pesos = phi(carga[1], carga[2]) if carga is not None else None
+        g = ganancia(carga[1], carga[2], self.perdida_centro) if carga is not None else None
+        crudo: dict[str, int] = {}
+        for c in CELDAS:
+            valor = self.cero[c] + self.deriva_cuentas_por_s[c] * t_s
+            if carga is not None:
+                valor = valor + self.sensibilidad[c] * self.factor_celda[c] * carga[0] * pesos[c] * g
+            if self.ruido_cuentas > 0:
+                valor = valor + self._rng.gauss(0.0, self.ruido_cuentas)
+            crudo[c] = min(max(round(valor), CRUDO_MIN), CRUDO_MAX)
+        return crudo
+
+    def vacio(self, t_s: float) -> dict[str, float]:
+        """Vacío SIMULADO de `tarar` en el modo mecánica: `cero + deriva·t` con 1 decimal (sin ruido)."""
+        return {c: round(self.cero[c] + self.deriva_cuentas_por_s[c] * t_s, 1) for c in CELDAS}
+
 
 class Simulador:
     """Simula un ESP32 conectado al backend por WebSocket.
@@ -122,6 +205,13 @@ class Simulador:
         self._prueba_id: str | None = None
         self._tarea_muestras: asyncio.Task | None = None
         self._tarea_sin_prueba: asyncio.Task | None = None
+
+        # Mecánica SIMULADA (plan 003 §3.5). Por defecto la señal es la senoidal de siempre.
+        self.senal = "senoidal"
+        self.mecanica = Mecanica()
+        self._carga: tuple[float, float, float] | None = None
+        self._persona_kg: float | None = None
+        self._inicio = time.monotonic()
 
     async def ejecutar(self) -> None:
         """Conecta, se presenta y atiende comandos hasta que la conexión se cierra."""
@@ -184,9 +274,11 @@ class Simulador:
             lecturas = comando.get("lecturas")
             if type(lecturas) is not int or lecturas < 1:
                 lecturas = LECTURAS_TARA_DEFECTO
-            await self._responder(
-                ws, comando, "terminado", extra={"vacio_crudo": dict(VACIO_SIM), "lecturas": lecturas}
-            )
+            if self.senal == "mecanica":
+                vacio = self.mecanica.vacio(time.monotonic() - self._inicio)
+            else:
+                vacio = dict(VACIO_SIM)
+            await self._responder(ws, comando, "terminado", extra={"vacio_crudo": vacio, "lecturas": lecturas})
 
     async def _iniciar(self, ws, comando: dict) -> None:
         """Acepta la prueba y arranca el envío de muestras desde seq 0 (o la rechaza en rechaza_iniciar)."""
@@ -280,13 +372,69 @@ class Simulador:
             self.enviadas["duplicadas"] += 1
         return siguiente
 
+    def quitar_pesa(self) -> None:
+        """Quita la pesa y la persona SIMULADAS (carga nula). Pasa la señal a la mecánica SIMULADA."""
+        self._carga = None
+        self._persona_kg = None
+        self.senal = "mecanica"
+
+    def colocar_pesa(self, masa_kg: float, x_mm: float, y_mm: float) -> None:
+        """Coloca una pesa SIMULADA de `masa_kg` en (x_mm, y_mm). Pasa la señal a la mecánica SIMULADA."""
+        self._carga = (float(masa_kg), float(x_mm), float(y_mm))
+        self._persona_kg = None
+        self.senal = "mecanica"
+
+    def colocar_persona(self, masa_kg: float) -> None:
+        """Coloca una persona SIMULADA de `masa_kg` cuyo COP oscila alrededor de (10, −5) mm (SIMULADO)."""
+        self._persona_kg = float(masa_kg)
+        self._carga = None
+        self.senal = "mecanica"
+
+    def cambiar_mecanica(self, **cambios) -> None:
+        """Cambia campos de la `Mecanica` SIMULADA (p. ej. `factor_celda={"C1": 1.25}`).
+
+        Los campos de tipo diccionario se fusionan con los anteriores: `factor_celda={"C1": 1.25}` cambia solo C1.
+        """
+        campos = {f.name for f in fields(Mecanica) if not f.name.startswith("_")}
+        for nombre, valor in cambios.items():
+            if nombre not in campos:
+                raise ValueError(f"campo de mecánica desconocido: {nombre}")
+            actual = getattr(self.mecanica, nombre)
+            if isinstance(actual, dict):
+                valor = {**actual, **valor}
+            setattr(self.mecanica, nombre, valor)
+
+    def configurar(self, **kw) -> None:
+        """Ajusta deriva, ruido o pérdida de carga de la mecánica SIMULADA (SIMULADO)."""
+        permitidos = {"deriva_cuentas_por_s", "ruido_cuentas", "perdida_centro"}
+        desconocidos = set(kw) - permitidos
+        if desconocidos:
+            raise ValueError(f"configuración no permitida: {sorted(desconocidos)}")
+        self.cambiar_mecanica(**kw)
+
+    def _carga_en(self, t_s: float) -> tuple[float, float, float] | None:
+        """Carga presente en el instante `t_s`. La persona SIMULADA tiene un COP que oscila (SIMULADO)."""
+        if self._persona_kg is None:
+            return self._carga
+        angulo = 2 * math.pi * PERSONA_FRECUENCIA_HZ * t_s
+        x = PERSONA_CENTRO_MM[0] + PERSONA_AMPLITUD_MM * math.sin(angulo)
+        y = PERSONA_CENTRO_MM[1] + PERSONA_AMPLITUD_MM * math.cos(angulo)
+        return (self._persona_kg, x, y)
+
+    def _celdas_actuales(self, t_ms: int) -> dict[str, int]:
+        """Crudos de la muestra: senoidal por defecto, o mecánica SIMULADA tras colocar/quitar pesa."""
+        if self.senal == "mecanica":
+            t_s = time.monotonic() - self._inicio
+            return self.mecanica.crudo(t_s, self._carga_en(t_s))
+        return self._celdas_crudo(t_ms / 1000.0)
+
     def _muestra(self, prueba_id: str, seq: int, t_ms: int) -> dict:
         return {
             "tipo": "muestra",
             "prueba_id": prueba_id,
             "seq": seq,
             "t_ms": t_ms,
-            "celdas_crudo": self._celdas_crudo(t_ms / 1000.0),
+            "celdas_crudo": self._celdas_actuales(t_ms),
             "origen": ORIGEN,
         }
 

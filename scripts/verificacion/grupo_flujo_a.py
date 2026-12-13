@@ -2,13 +2,15 @@
 
 Conexión, control y ciclo de vida de las pruebas, usando el simulador del ESP32 (`scripts/simulador_esp32.py`).
 
-**Todos los datos son SIMULADOS** (origen `simulado`, calibración `SIMULADO` asignada por el backend). Cada escenario termina
+**Todos los datos son SIMULADOS** (origen `simulado`, calibración `SIMULADO` asignada por el backend, o `cal-<n>` si
+hay una calibración simulada vigente, spec 003). Cada escenario termina
 deteniendo la prueba que creó (`finally`) y cancelando su simulador.
 """
 
 import asyncio
 import contextlib
 import math
+import re
 import shutil
 import tempfile
 import time
@@ -243,7 +245,9 @@ async def _f09() -> tuple[bool, str]:
         finally:
             await detener_prueba(pid)
     datos_ok = len(fila) == 6 and fila[0] == "2" and float(fila[1]) == 30.0 and fila[2] == "activa"
-    datos_ok = datos_ok and fila[3] == "SIMULADO" and fila[4] == "simulado" and fila[5].startswith("simulador")
+    # Spec 003: la prueba lleva `SIMULADO` o `cal-<versión>` según haya calibración simulada vigente.
+    calibracion_ok = len(fila) == 6 and (fila[3] == "SIMULADO" or re.fullmatch(r"cal-\d+", fila[3]) is not None)
+    datos_ok = datos_ok and calibracion_ok and fila[4] == "simulado" and fila[5].startswith("simulador")
     ok = (
         conectado
         and codigo == 201

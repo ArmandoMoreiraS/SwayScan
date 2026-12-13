@@ -71,6 +71,9 @@ class SeguimientoPrueba:
         calibracion: str,
         firmware: str,
         contrato: str,
+        calibracion_id: str | None = None,
+        cero_id: str | None = None,
+        cero_usado: str | None = None,
     ):
         self.id = id
         self.condicion = condicion
@@ -80,6 +83,10 @@ class SeguimientoPrueba:
         self.calibracion = calibracion
         self.firmware = firmware
         self.contrato = contrato
+        # Ids de la calibración y del cero usados (plan 003 §3.4); `None` en la 002 o sin contexto
+        self.calibracion_id = calibracion_id
+        self.cero_id = cero_id
+        self.cero_usado = cero_usado
         self.contadores = Contadores()
         self._ultimo_seq: int | None = None
         self._t_primera: float | None = None
@@ -140,4 +147,7 @@ class SeguimientoPrueba:
             "firmware": self.firmware,
             "contrato_dispositivo": self.contrato,
             "contadores": self.contadores.a_dict(self.frecuencia_hz()),
+            "calibracion_id": self.calibracion_id,
+            "cero_id": self.cero_id,
+            "cero_usado": self.cero_usado,
         }

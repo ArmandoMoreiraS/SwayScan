@@ -36,17 +36,58 @@ class RepoPostgres:
         calibracion: str,
         firmware: str,
         contrato: str,
+        calibracion_id: str | None = None,
+        cero_id: str | None = None,
+        cero_usado: str | None = None,
     ) -> tuple[str, datetime]:
         """Inserta la prueba en estado `activa` y devuelve (uuid, inicio_en)."""
         with self._conectar() as conexion, conexion.cursor() as cursor:
             cursor.execute(
                 "INSERT INTO pruebas "
-                "(condicion, duracion_s, calibracion, firmware_version, contrato_dispositivo, origen) "
-                "VALUES (%s, %s, %s, %s, %s, %s) RETURNING id, inicio_en",
-                (condicion, duracion_s, calibracion, firmware, contrato, origen),
+                "(condicion, duracion_s, calibracion, firmware_version, contrato_dispositivo, origen, "
+                "calibracion_id, cero_id, cero_usado) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id, inicio_en",
+                (
+                    condicion,
+                    duracion_s,
+                    calibracion,
+                    firmware,
+                    contrato,
+                    origen,
+                    calibracion_id,
+                    cero_id,
+                    cero_usado,
+                ),
             )
             id_prueba, inicio_en = cursor.fetchone()
         return str(id_prueba), inicio_en
+
+    def obtener(self, prueba_id: str) -> dict | None:
+        """Campos que necesita el vacío posterior. `None` si la prueba no existe."""
+        with self._conectar() as conexion, conexion.cursor() as cursor:
+            cursor.execute(
+                "SELECT id, estado, origen, cero_id, vacio_posterior_id FROM pruebas WHERE id=%s",
+                (prueba_id,),
+            )
+            fila = cursor.fetchone()
+        if fila is None:
+            return None
+        id_prueba, estado, origen, cero_id, vacio_id = fila
+        return {
+            "id": str(id_prueba),
+            "estado": estado,
+            "origen": origen,
+            "cero_id": None if cero_id is None else str(cero_id),
+            "vacio_posterior_id": None if vacio_id is None else str(vacio_id),
+        }
+
+    def asociar_vacio_posterior(self, prueba_id: str, cero_id: str) -> None:
+        """Guarda el vacío posterior de la prueba y marca el cero usado como `promedio`."""
+        with self._conectar() as conexion, conexion.cursor() as cursor:
+            cursor.execute(
+                "UPDATE pruebas SET vacio_posterior_id=%s, cero_usado='promedio' WHERE id=%s",
+                (cero_id, prueba_id),
+            )
 
     def cerrar(
         self,

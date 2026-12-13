@@ -14,7 +14,7 @@
   simulador y script (T30–T31) → verificación (T32–T33) → README y E2E (T34–T35).
 - Convenciones de datos comunes (todas las tareas): celdas `C1..C4`; diccionarios `{"C1":…, "C2":…, "C3":…, "C4":…}`; crudos enteros de 24 bits; ceros y medias en `float`.
 
-## T01 — Contrato REST v1.2: recursos  `[ ]` `[P]`
+## T01 — Contrato REST v1.2: recursos  `[x]` `[P]`
 - **Cubre:** RF-02, RF-03, RF-04, RF-23, RF-25, RF-26, RF-29, RF-30, RF-31
 - **Depende de:** —
 - **Archivos:** `docs/contratos/rest-v1.md` (modificar)
@@ -24,7 +24,7 @@
   `/validaciones-rapidas` y objeto *validación*. Cada recurso con cuerpo, éxito y errores (código HTTP + `codigo`) y un ejemplo marcado **SIMULADO**. Mantener "públicos mientras rija D-006".
 - **Hecho cuando:** `grep -c "calibraciones\|validaciones-rapidas" docs/contratos/rest-v1.md` ≥ 12; contiene `SIMULADO`, `pendientes_de_guardar` y `POST /pruebas/{id}/vacio`; `git diff` no modifica la sección `GET /health`.
 
-## T02 — Contrato REST v1.2: coordenadas, ficha, errores y cambios  `[ ]`
+## T02 — Contrato REST v1.2: coordenadas, ficha, errores y cambios  `[x]`
 - **Cubre:** RF-06, RF-09, RF-14, RF-16, RF-18, RF-21, RF-23, RNF-06
 - **Depende de:** T01
 - **Archivos:** `docs/contratos/rest-v1.md` (modificar)
@@ -34,7 +34,7 @@
   "1.2 (2026-12-13): aditivo. …" (recursos nuevos, claves nuevas de `/estado`, campos nuevos del objeto prueba, `cero_id` en tarar, nuevos 409; el ESP32↔backend no cambia).
 - **Hecho cuando:** el archivo contiene `+x`, `polinomio_posicion_v1`, `repetibilidad_referencia_pct` y los 11 códigos `409` nuevos de plan §3.2 (`grep -c` de cada uno ≥ 1); la entrada "1.2" existe en "Cambios".
 
-## T03 — Migración 0002 (ceros, calibraciones, validaciones rápidas)  `[ ]` `[P]`
+## T03 — Migración 0002 (ceros, calibraciones, validaciones rápidas)  `[x]` `[P]`
 - **Cubre:** RF-02, RF-22, RF-23, RF-24, RF-30
 - **Depende de:** —
 - **Archivos:** `backend/migrations/0002_calibraciones.sql` (nuevo)
@@ -42,7 +42,7 @@
   `-- 0002: ceros, calibraciones y validaciones rápidas (spec 003)`. Sin `IF NOT EXISTS`, sin `BEGIN/COMMIT`, sin datos.
 - **Hecho cuando:** `grep -c "CREATE TABLE" backend/migrations/0002_calibraciones.sql` = 3, contiene `calibraciones_vigente_uk` y `CHECK (NOT vigente OR estado = 'aceptada')`; no contiene `BEGIN`/`COMMIT`.
 
-## T04 — Migración 0003 (referencias en `pruebas`)  `[ ]`
+## T04 — Migración 0003 (referencias en `pruebas`)  `[x]`
 - **Cubre:** RF-03, RF-04, RF-23
 - **Depende de:** T03
 - **Archivos:** `backend/migrations/0003_pruebas_calibracion.sql` (nuevo)
@@ -51,7 +51,7 @@
   (usar la constante `MIGRACIONES_DIR` de `app.infra.migraciones`).
 - **Hecho cuando:** `pytest tests/test_migraciones.py -q` pasa; `git diff --stat backend/migrations/0001_pruebas.sql` vacío.
 
-## T05 — Tests de geometría, posiciones y umbrales  `[ ]` `[P]`
+## T05 — Tests de geometría, posiciones y umbrales  `[x]` `[P]`
 - **Cubre:** RF-06, RF-09, RF-14, RF-21, RF-35, RNF-06
 - **Depende de:** —
 - **Archivos:** `backend/tests/test_geometria.py` (nuevo)
@@ -61,7 +61,7 @@
   `PESAS_NOMINALES_KG == {"20lb": 9.072, "10lb": 4.536}`; `Umbrales()` tiene los valores por defecto de plan §3.1 y `a_dict()` los contiene todos; es inmutable (`dataclasses.FrozenInstanceError`); `posicion_por_id("V5")` y un id inexistente (`KeyError`).
 - **Hecho cuando:** `pytest tests/test_geometria.py --collect-only -q` colecta ≥ 8 tests (fallan hasta T06).
 
-## T06 — Implementar `analysis/geometria.py`  `[ ]`
+## T06 — Implementar `analysis/geometria.py`  `[x]`
 - **Cubre:** RF-06, RF-09, RF-14, RF-21, RNF-06
 - **Depende de:** T05
 - **Archivos:** `backend/app/analysis/__init__.py` (vacío), `backend/app/analysis/geometria.py` (nuevos)
@@ -69,7 +69,7 @@
   con los valores y fórmulas de plan §3.1 (`u = x/250`, `v = y/250`, `φ1 = (1+u)(1−v)/4`, `φ2 = (1+u)(1+v)/4`, `φ3 = (1−u)(1+v)/4`, `φ4 = (1−u)(1−v)/4`). Puro: solo `dataclasses` y `math`.
 - **Hecho cuando:** `pytest tests/test_geometria.py -q` pasa y `ruff check app tests` sin errores.
 
-## T07 — Tests de cero y conversión  `[ ]` `[P]`
+## T07 — Tests de cero y conversión  `[x]` `[P]`
 - **Cubre:** RF-01, RF-02, RF-04, RF-05, RF-06, RF-07, RF-08, RF-35, RNF-01, RNF-03, RNF-04
 - **Depende de:** —
 - **Archivos:** `backend/tests/test_conversion.py` (nuevo)
@@ -83,7 +83,7 @@
   Rendimiento (RNF-01): 1000 llamadas a `convertir_muestra` en < 1 s y ninguna > 10 ms (medir con `time.perf_counter`); simular 600 muestras a "10 Hz" sin esperar y comprobar el máximo.
 - **Hecho cuando:** `pytest tests/test_conversion.py --collect-only -q` colecta ≥ 18 tests (fallan hasta T08).
 
-## T08 — Implementar `analysis/cero.py` y `analysis/conversion.py`  `[ ]`
+## T08 — Implementar `analysis/cero.py` y `analysis/conversion.py`  `[x]`
 - **Cubre:** RF-01, RF-02, RF-04, RF-05, RF-06, RF-07, RF-08, RNF-01, RNF-03, RNF-04
 - **Depende de:** T06, T07
 - **Archivos:** `backend/app/analysis/cero.py`, `backend/app/analysis/conversion.py` (nuevos)
@@ -93,7 +93,7 @@
   Solo `math` y `numpy` si hace falta (puede ser sin numpy). `CRUDO_MIN`/`CRUDO_MAX` iguales a los de `mensajes_dispositivo` (no importar de ahí: dominio independiente).
 - **Hecho cuando:** `pytest tests/test_conversion.py -q` pasa y `ruff check app tests` sin errores.
 
-## T09 — Tests de evaluación de capturas  `[ ]` `[P]`
+## T09 — Tests de evaluación de capturas  `[x]` `[P]`
 - **Cubre:** RF-08, RF-11, RF-12, RF-35
 - **Depende de:** —
 - **Archivos:** `backend/tests/test_capturas.py` (nuevo)
@@ -103,7 +103,7 @@
   `deriva_kg`: vacío posterior = anterior + `(+3000, 0, 0, 0)` en C1 → `3000/21000` (±1e-9) y con signo; `celdas_sin_respuesta`: 9 deltas donde C3 vale 0 en todas → `["C3"]`; si C3 llega a 1.5 kg equivalentes en una posición → `[]`; umbral exacto 1.0 no cuenta como "sin respuesta" si |Δ|/|s| ≥ 1.0.
 - **Hecho cuando:** `pytest tests/test_capturas.py --collect-only -q` colecta ≥ 10 tests.
 
-## T10 — Implementar `analysis/capturas.py`  `[ ]`
+## T10 — Implementar `analysis/capturas.py`  `[x]`
 - **Cubre:** RF-08, RF-11, RF-12
 - **Depende de:** T06, T09
 - **Archivos:** `backend/app/analysis/capturas.py` (nuevo)
@@ -112,7 +112,7 @@
   `max_p |Δ_ip/s_i| < umbral_kg`. Reutilizar `saturadas` de `app.analysis.conversion`. Sin I/O.
 - **Hecho cuando:** `pytest tests/test_capturas.py -q` pasa y `ruff check app tests` sin errores.
 
-## T11 — Tests del ajuste y del recálculo  `[ ]` `[P]`
+## T11 — Tests del ajuste y del recálculo  `[x]` `[P]`
 - **Cubre:** RF-17, RF-18, RF-27, RF-35, RNF-02, RNF-04
 - **Depende de:** —
 - **Archivos:** `backend/tests/mecanica_simulada.py` (nuevo, helper), `backend/tests/test_ajuste.py` (nuevo)
@@ -124,7 +124,7 @@
   (8) **RF-27:** dos modelos (de `perdida_centro` 0.10 y 0.20) convierten la misma serie de 5 muestras crudas con el mismo cero → resultados distintos, y las muestras (copia previa) no cambian.
 - **Hecho cuando:** `pytest tests/test_ajuste.py --collect-only -q` colecta ≥ 8 tests (fallan hasta T12).
 
-## T12 — Implementar `analysis/ajuste.py`  `[ ]`
+## T12 — Implementar `analysis/ajuste.py`  `[x]`
 - **Cubre:** RF-17, RF-18, RF-27, RNF-02, RNF-04
 - **Depende de:** T08, T11
 - **Archivos:** `backend/app/analysis/ajuste.py` (nuevo)
@@ -133,7 +133,7 @@
   (si no, `ErrorAjuste`); lanza `ErrorAjuste` si alguna `s_i` no es finita o es 0, o si el rango de la matriz es < 6. Devuelve `Modelo(TIPO_MODELO, …)` con `float` de Python (`float(x)`). `modelo_por_celda` devuelve la línea base con `coef_peso=(1,0,0,0,0,0)`, `coef_x=(0,250,0)`, `coef_y=(0,0,250)`. No modificar la entrada.
 - **Hecho cuando:** `pytest tests/test_ajuste.py -q` pasa y `ruff check app tests` sin errores.
 
-## T13 — Tests de métricas y criterios  `[ ]` `[P]`
+## T13 — Tests de métricas y criterios  `[x]` `[P]`
 - **Cubre:** RF-19, RF-20, RF-21, RNF-06, RF-35
 - **Depende de:** —
 - **Archivos:** `backend/tests/test_evaluacion.py` (nuevo)
@@ -143,7 +143,7 @@
   un fallo de COP en `V5` (6.1 mm) → `cop_validacion`; persona con 3 % → `peso_persona` con `posicion "P"`; varios fallos → varias entradas; con `Umbrales(peso_pct=4.0)` el mismo 2.4 % pasa (RF-21: la función evalúa con los umbrales recibidos y no guarda estado); los residuos de ajuste y el desplazamiento del cero **no** generan criterios.
 - **Hecho cuando:** `pytest tests/test_evaluacion.py --collect-only -q` colecta ≥ 8 tests.
 
-## T14 — Implementar `analysis/evaluacion.py`  `[ ]`
+## T14 — Implementar `analysis/evaluacion.py`  `[x]`
 - **Cubre:** RF-19, RF-20, RF-21, RNF-06
 - **Depende de:** T08, T13
 - **Archivos:** `backend/app/analysis/evaluacion.py` (nuevo)
@@ -152,7 +152,7 @@
   `exceso = valor − umbral`. Redondear los números que se guardan en las métricas a 6 decimales (la presentación a 3/1 decimales es del REST). Sin I/O.
 - **Hecho cuando:** `pytest tests/test_evaluacion.py -q` pasa y `ruff check app tests` sin errores.
 
-## T15 — Tests de la máquina de pasos  `[ ]` `[P]`
+## T15 — Tests de la máquina de pasos  `[x]` `[P]`
 - **Cubre:** RF-09, RF-10, RF-15, RF-29
 - **Depende de:** —
 - **Archivos:** `backend/tests/test_procedimiento.py` (nuevo)
@@ -161,7 +161,7 @@
   `registrar` de un paso que no es el siguiente → `ValueError`; `reiniciar_posicion("A2")` borra las capturas de A2 y `siguiente()` vuelve a `A2:vacio_ant`; `reiniciar_posicion(None)` borra las de persona; `completo` es `True` solo tras registrar todos; `siguiente()` es `None` al final; `total == 45`.
 - **Hecho cuando:** `pytest tests/test_procedimiento.py --collect-only -q` colecta ≥ 8 tests.
 
-## T16 — Implementar `domain/procedimiento.py`  `[ ]`
+## T16 — Implementar `domain/procedimiento.py`  `[x]`
 - **Cubre:** RF-09, RF-10, RF-15, RF-29
 - **Depende de:** T06, T15
 - **Archivos:** `backend/app/domain/procedimiento.py` (nuevo)
@@ -169,7 +169,7 @@
   `registrar(paso_id, captura)` lanza `ValueError` si `paso_id` no es el siguiente. `reiniciar_posicion(pos)` elimina las capturas de los pasos cuya `posicion` sea `pos` (los de persona tienen `posicion "P"` internamente; `None` equivale a `"P"`) y retrocede el índice al primer paso de esa posición. Puro.
 - **Hecho cuando:** `pytest tests/test_procedimiento.py -q` pasa y `ruff check app tests` sin errores.
 
-## T17 — Dobles de prueba ampliados  `[ ]`
+## T17 — Dobles de prueba ampliados  `[x]`
 - **Cubre:** RF-11, RF-23, RF-35, RNF-11
 - **Depende de:** T08, T16
 - **Archivos:** `backend/tests/falsos.py` (modificar), `backend/tests/conftest.py` (modificar)
@@ -182,7 +182,7 @@
   (4) `conftest.py`: la fixture autouse instala también `app.state.calibraciones = ServicioCalibracion(servicio, RepoCalibracionesMemoria())` (el módulo se crea en T25: importar de forma diferida dentro de la fixture y, mientras T25 no exista, el `ImportError` se ignora con `try/except ImportError`; T29 quita ese `try`).
 - **Hecho cuando:** `pytest -q` completo sigue pasando (los 100+ tests anteriores) y `ruff check app tests` sin errores.
 
-## T18 — Tests de capturas y bloqueos en `ServicioPruebas`  `[ ]`
+## T18 — Tests de capturas y bloqueos en `ServicioPruebas`  `[x]`
 - **Cubre:** RF-10, RF-11, RF-35
 - **Depende de:** T17
 - **Archivos:** `backend/tests/test_servicio_captura.py` (nuevo)
@@ -191,7 +191,7 @@
   (6) muestras inválidas (decimal) durante la captura no entran en `muestras`; (7) dos `capturar` simultáneos → uno falla con `operacion_en_curso`; (8) las muestras de una captura no suman a `descartadas_sin_prueba`.
 - **Hecho cuando:** `pytest tests/test_servicio_captura.py --collect-only -q` colecta ≥ 8 tests (fallan hasta T19).
 
-## T19 — Implementar `capturar` y bloqueo en `ServicioPruebas`  `[ ]`
+## T19 — Implementar `capturar` y bloqueo en `ServicioPruebas`  `[x]`
 - **Cubre:** RF-10, RF-11, spec §7
 - **Depende de:** T18
 - **Archivos:** `backend/app/acquisition/servicio.py` (modificar)
@@ -201,7 +201,7 @@
   `dispositivo_desconectado`: tras limpiar, si hay `_procedimiento`, `await self._procedimiento.interrumpir("dispositivo_desconectado")` (capturar excepciones con `# noqa: BLE001` y registrar en log) y si había `_captura`, ponerla en `None`. No importar `ServicioCalibracion` (acoplamiento por duck typing).
 - **Hecho cuando:** `pytest -q` completo pasa (incluye `test_servicio_captura.py`) y `ruff check app tests` sin errores.
 
-## T20 — Tests de contexto de calibración en `iniciar`, tara con cero y vacío posterior  `[ ]` `[P]`
+## T20 — Tests de contexto de calibración en `iniciar`, tara con cero y vacío posterior  `[x]` `[P]`
 - **Cubre:** RF-02, RF-03, RF-04, RF-28, RF-31
 - **Depende de:** T17
 - **Archivos:** `backend/tests/test_servicio_contexto.py` (nuevo), `backend/tests/test_prueba.py` (modificar)
@@ -215,7 +215,7 @@
   `test_prueba.py`: `SeguimientoPrueba(..., calibracion_id=None, cero_id=None, cero_usado=None)` (parámetros con valor por defecto) y `a_dict` contiene `calibracion_id`, `cero_id`, `cero_usado`.
 - **Hecho cuando:** `pytest tests/test_servicio_contexto.py tests/test_prueba.py --collect-only -q` colecta ≥ 22 tests (fallan hasta T21–T22).
 
-## T21 — `SeguimientoPrueba` y repositorio de pruebas con ids de calibración  `[ ]`
+## T21 — `SeguimientoPrueba` y repositorio de pruebas con ids de calibración  `[x]`
 - **Cubre:** RF-03, RF-04, RF-23
 - **Depende de:** T17
 - **Archivos:** `backend/app/domain/prueba.py` (modificar), `backend/app/infra/pruebas_repo.py` (modificar)
@@ -224,7 +224,7 @@
   `asociar_vacio_posterior(prueba_id, cero_id)` (`UPDATE pruebas SET vacio_posterior_id=%s, cero_usado='promedio' WHERE id=%s`). No capturar excepciones (las trata el servicio). Actualizar el Protocol `RepoPruebas` en `servicio.py` solo en T22.
 - **Hecho cuando:** `pytest tests/test_prueba.py -q` pasa y `ruff check app tests` sin errores; `python -m py_compile backend/app/infra/pruebas_repo.py`.
 
-## T22 — Implementar contexto, tara con cero y vacío posterior en `ServicioPruebas`  `[ ]`
+## T22 — Implementar contexto, tara con cero y vacío posterior en `ServicioPruebas`  `[x]`
 - **Cubre:** RF-02, RF-03, RF-04, RF-28, RF-31
 - **Depende de:** T19, T20, T21
 - **Archivos:** `backend/app/acquisition/servicio.py` (modificar)
@@ -237,7 +237,7 @@
   Mantener el comportamiento anterior cuando `contexto is None` (los tests actuales siguen pasando).
 - **Hecho cuando:** `pytest -q` completo pasa y `ruff check app tests` sin errores.
 
-## T23 — Tests de `ServicioCalibracion`: calibración  `[ ]`
+## T23 — Tests de `ServicioCalibracion`: calibración  `[x]`
 - **Cubre:** RF-10, RF-12, RF-13, RF-14, RF-15, RF-16, RF-17, RF-20, RF-21, RF-22, RF-23, RF-24, RNF-07
 - **Depende de:** T14, T17, T19
 - **Archivos:** `backend/tests/test_servicio_calibracion.py` (nuevo)
@@ -252,7 +252,7 @@
   (12) inmutabilidad: `detalle` dos veces seguidas con una consulta intermedia → `==`.
 - **Hecho cuando:** `pytest tests/test_servicio_calibracion.py --collect-only -q` colecta ≥ 14 tests (fallan hasta T25).
 
-## T24 — Tests de `ServicioCalibracion`: validación rápida, retirada y estado  `[ ]`
+## T24 — Tests de `ServicioCalibracion`: validación rápida, retirada y estado  `[x]`
 - **Cubre:** RF-22, RF-24, RF-25, RF-26, RF-29, RF-30, RF-31
 - **Depende de:** T17, T19
 - **Archivos:** `backend/tests/test_servicio_validacion_rapida.py` (nuevo)
@@ -263,7 +263,7 @@
   (7) `listar()` devuelve todas con `version, creada_en, origen, estado, vigente, en_duda, reemplazada, metricas_resumen`; `detalle(id, incluir_crudos=False)` no trae `muestras` y con `True` sí. (8) `estado()` tiene las claves de plan §3.2 (`calibracion.disponible/vigente/en_curso/pendientes_de_guardar`, `cero`); con `falla = True` → `{"calibracion": {"disponible": False}, "cero": None}`. (9) `arrancar()` pasa `en_curso` a `incompleta`. (10) RF-28: una vigente `real` y un dispositivo `simulado` → la vigente simulada no existe → `iniciar_validacion_rapida` lanza `sin_calibracion_vigente`.
 - **Hecho cuando:** `pytest tests/test_servicio_validacion_rapida.py --collect-only -q` colecta ≥ 10 tests (fallan hasta T26).
 
-## T25 — Implementar `ServicioCalibracion` (calibración)  `[ ]`
+## T25 — Implementar `ServicioCalibracion` (calibración)  `[x]`
 - **Cubre:** RF-09, RF-10, RF-11, RF-12, RF-13, RF-14, RF-15, RF-16, RF-17, RF-18, RF-19, RF-20, RF-21, RF-22, RF-23, RF-24, RNF-02, RNF-07
 - **Depende de:** T12, T14, T16, T22, T23
 - **Archivos:** `backend/app/acquisition/calibracion.py` (nuevo)
@@ -274,7 +274,7 @@
   `abandonar`/`interrumpir(motivo)`: idempotentes; guardan lo capturado con estado `incompleta` (`repo.guardar_calibracion`), liberan el bloqueo (`servicio.liberar(self)`) y vacían el procedimiento; si el guardado falla se anota en el log (no se propaga). `hacer_vigente(id)`: si el estado no es `aceptada` → `calibracion_no_aceptada` 409. `arrancar()` llama a `repo.cerrar_huerfanas()` (errores solo al log). El servicio no guarda ningún dato personal: solo `peso_referencia_kg` e `incertidumbre_kg`.
 - **Hecho cuando:** `pytest tests/test_servicio_calibracion.py -q` pasa, `pytest -q` completo pasa y `ruff check app tests` sin errores.
 
-## T26 — Implementar `ServicioCalibracion` (validación rápida, retirada, consulta, estado)  `[ ]`
+## T26 — Implementar `ServicioCalibracion` (validación rápida, retirada, consulta, estado)  `[x]`
 - **Cubre:** RF-22, RF-24, RF-25, RF-26, RF-29, RF-30, RF-31, RF-28
 - **Depende de:** T24, T25
 - **Archivos:** `backend/app/acquisition/calibracion.py` (modificar)
@@ -284,7 +284,7 @@
   y `estado()` con la forma de plan §3.2: `calibracion.vigente` por origen con su última validación (`vigente` = `pasa` y `terminada_en ≥ ahora − 12 h`; `valida_hasta`), `en_curso` (`{tipo, id, siguiente_paso}` o `None`), `pendientes_de_guardar` (lista de ids) y `cero` por origen con `antiguedad_s`. La consulta usa `asyncio.wait_for(asyncio.to_thread(repo.contexto…), 1.0)` por origen; cualquier excepción o *timeout* → `{"calibracion": {"disponible": False}, "cero": None}`. Añadir a `RepoCalibraciones.contexto` lo necesario para listar ambos orígenes en una llamada (parámetro `origen: str | None`).
 - **Hecho cuando:** `pytest tests/test_servicio_validacion_rapida.py tests/test_servicio_calibracion.py -q` pasa, `pytest -q` completo pasa y `ruff check app tests` sin errores.
 
-## T27 — Repositorio PostgreSQL de calibraciones  `[ ]` `[P]`
+## T27 — Repositorio PostgreSQL de calibraciones  `[x]` `[P]`
 - **Cubre:** RF-02, RF-15, RF-22, RF-23, RF-24, RF-25, RF-30
 - **Depende de:** T03, T04, T25
 - **Archivos:** `backend/app/infra/calibraciones_repo.py` (nuevo)
@@ -294,7 +294,7 @@
   `retirar_calibracion`: `UPDATE ... SET vigente=false, retirada_en=now(), motivo_retirada=%s WHERE id=%s AND vigente RETURNING ...` (`None` si no hay fila). `obtener_calibracion(id, incluir_crudos)`: arma el dict plano de la ficha (campos de columnas + `ficha` fusionada); si no `incluir_crudos` elimina `muestras` de cada captura. `cerrar_huerfanas` → `(n_calibraciones, n_validaciones)`. Sin tests unitarios propios (como `pruebas_repo`); lo cubre el E2E (T32).
 - **Hecho cuando:** `python -m py_compile backend/app/infra/calibraciones_repo.py` y `ruff check app tests` sin errores; `grep -c "%s" backend/app/infra/calibraciones_repo.py` ≥ 15 y ninguna cadena SQL con f-string o concatenación (`grep -n 'execute(f"' backend/app/infra/calibraciones_repo.py` sin resultados).
 
-## T28 — Tests de la API REST v1.2  `[ ]` `[P]`
+## T28 — Tests de la API REST v1.2  `[x]` `[P]`
 - **Cubre:** RF-03, RF-04, RF-09, RF-24, RF-25, RF-26, RF-29, RF-30
 - **Depende de:** T22, T26
 - **Archivos:** `backend/tests/test_api_calibraciones.py` (nuevo), `backend/tests/test_api_pruebas.py` (modificar)
@@ -304,7 +304,7 @@
   `POST /calibraciones/{id}/abandonar` → 200 `incompleta` y capturas posteriores → 409 `procedimiento_no_activo`; `GET /calibraciones` y `GET /calibraciones/{id}` (404 con id no UUID → 422 de FastAPI); `POST /calibraciones/{id}/retirar` (motivo vacío → 422, no vigente → 409); `POST /validaciones-rapidas` sin vigente → 409; `GET /validaciones-rapidas`; `POST /pruebas/{id}/vacio` → 404 con id desconocido; formas de plan §3.2 (claves exactas de procedimiento y captura).
 - **Hecho cuando:** `pytest tests/test_api_calibraciones.py tests/test_api_pruebas.py --collect-only -q` colecta ≥ 14 tests (fallan hasta T29).
 
-## T29 — API REST, `GET /estado` ampliado y cableado  `[ ]`
+## T29 — API REST, `GET /estado` ampliado y cableado  `[x]`
 - **Cubre:** RF-03, RF-04, RF-09, RF-22, RF-24, RF-25, RF-26, RF-29, RF-30, RF-31
 - **Depende de:** T27, T28
 - **Archivos:** `backend/app/api/calibraciones.py` (nuevo), `backend/app/api/pruebas.py`, `backend/app/main.py`, `backend/tests/conftest.py` (modificar)
@@ -314,7 +314,7 @@
   Si `ServicioPruebas.estado()` debía seguir sin cambios, no tocarlo.
 - **Hecho cuando:** `pytest -q` completo pasa (todos los tests, nuevos y anteriores) y `ruff check app tests` sin errores; `python -c "from app.main import app"` (desde `backend/` con el venv y `POSTGRES_*`/`MONGO_*` de prueba exportados con valores ficticios) importa sin error.
 
-## T30 — Simulador: mecánica SIMULADA y pesa virtual  `[ ]` `[P]`
+## T30 — Simulador: mecánica SIMULADA y pesa virtual  `[x]` `[P]`
 - **Cubre:** RF-32, RF-33, RF-18 (insumo), RF-20 (insumo)
 - **Depende de:** T11
 - **Archivos:** `scripts/simulador_esp32.py` (modificar), `backend/tests/test_mecanica_simulada.py` (nuevo)
@@ -323,7 +323,7 @@
   `test_mecanica_simulada.py`: cargar el simulador con `importlib.util.spec_from_file_location` (ruta `scripts/simulador_esp32.py` desde la raíz del repo) y comprobar que `Mecanica().crudo(0, (9.072, x, y))` con ruido 0 coincide **exacto** con `tests/mecanica_simulada.crudo(9.072, x, y)` en los 9 + 5 puntos; sin carga con ruido 0 → igual al cero; el modo por defecto sigue emitiendo la señal senoidal (la primera muestra tiene `C1 == 330000`, como el ejemplo de plan 002 §7.1); `cambiar_mecanica(factor_celda={"C1": 1.25})` cambia solo C1.
 - **Hecho cuando:** `pytest tests/test_mecanica_simulada.py -q` pasa; `python -m py_compile scripts/simulador_esp32.py` y `ruff check --config backend/pyproject.toml scripts` sin errores; `grep -c "SIMULAD" scripts/simulador_esp32.py` ≥ 8.
 
-## T31 — Script de laboratorio `calibrar_plataforma.py`  `[ ]`
+## T31 — Script de laboratorio `calibrar_plataforma.py`  `[x]`
 - **Cubre:** RF-09, RF-10, RF-13, RF-14, RF-29, RF-33
 - **Depende de:** T29, T30
 - **Archivos:** `scripts/calibrar_plataforma.py` (nuevo)
@@ -333,7 +333,7 @@
   La función `ejecutar_procedimiento` y `Cliente` deben poder importarse sin ejecutar nada (`if __name__ == "__main__"`).
 - **Hecho cuando:** `python -m py_compile scripts/calibrar_plataforma.py` y `ruff check --config backend/pyproject.toml scripts` sin errores; `python scripts/calibrar_plataforma.py --help` y `python scripts/calibrar_plataforma.py calibrar --help` muestran las opciones sin conectarse.
 
-## T32 — Verificación: grupo `calibracion` (C01..C15)  `[ ]`
+## T32 — Verificación: grupo `calibracion` (C01..C15)  `[x]`
 - **Cubre:** RF-01..RF-34 (E2E), RNF-02, RNF-05, RNF-07
 - **Depende de:** T31
 - **Archivos:** `scripts/verificacion/grupo_calibracion.py` (nuevo)
@@ -344,7 +344,7 @@
   Cada fila usa `try/finally` para dejar el simulador sin carga y sin procedimiento en curso (abandonar si `estado_a()["calibracion"]["en_curso"]`). Detalle de cada fila con valores obtenidos vs esperados (sin secretos). Docstring del módulo: "Grupo calibración de la verificación (spec 003; C01..C15). Todos los datos son SIMULADOS".
 - **Hecho cuando:** `python -m py_compile scripts/verificacion/grupo_calibracion.py` y `ruff check --config backend/pyproject.toml scripts` sin errores; `grep -c "comprobar(" scripts/verificacion/grupo_calibracion.py` ≥ 14.
 
-## T33 — Orquestador: grupo, limpieza, duración y F09  `[ ]`
+## T33 — Orquestador: grupo, limpieza, duración y F09  `[x]`
 - **Cubre:** RF-34, RNF-09 (002, ampliado), RF-23
 - **Depende de:** T32
 - **Archivos:** `scripts/verificar_entorno.py`, `scripts/verificacion/grupo_flujo_a.py` (modificar)
@@ -354,7 +354,7 @@
   (6) `grupo_flujo_a.py`, `_f09`: aceptar `fila[3] == "SIMULADO"` **o** que coincida con `^cal-\d+$`. Nada más en F01..F39. Actualizar los docstrings y la ayuda de `--solo`.
 - **Hecho cuando:** `python -m py_compile scripts/verificar_entorno.py scripts/verificacion/*.py` y `ruff check --config backend/pyproject.toml scripts` sin errores; `python scripts/verificar_entorno.py --help` lista `calibracion`; `git diff scripts/verificacion/grupo_flujo_a.py` solo toca `_f09` y docstring.
 
-## T34 — README: calibración, script y filas nuevas  `[ ]`
+## T34 — README: calibración, script y filas nuevas  `[x]`
 - **Cubre:** RF-32, RF-33, RF-34
 - **Depende de:** T30, T31, T33
 - **Archivos:** `README.md` (modificar solo las secciones indicadas)
@@ -362,7 +362,7 @@
   Ampliar "Simulador del ESP32" (pesa virtual y mecánica SIMULADA, sin cambiar el modo por defecto) y "Verificación automática" (filas C01..C15, `--solo calibracion`, duración ≈ 10 min extra y límite de 20 min). No tocar el resto.
 - **Hecho cuando:** `grep -c "calibrar_plataforma\|C15\|SIMULADO" README.md` ≥ 4 y contiene `--solo calibracion`.
 
-## T35 — Verificación E2E de la spec 003 (agente principal + persona)  `[ ]`
+## T35 — Verificación E2E de la spec 003 (agente principal + persona)  `[x]`
 - **Cubre:** RF-01..RF-35, RNF-01..RNF-08 (ver matriz)
 - **Depende de:** T01–T34
 - **Archivos:** ninguno (el resultado se anota en `docs/contexto/estado.md`)

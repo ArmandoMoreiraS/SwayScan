@@ -41,3 +41,8 @@ def test_directorio_real_de_migraciones_contiene_0001():
     assert migraciones.MIGRACIONES_DIR.name == "migrations"
     nombres = [version for version, _ in migraciones.listar(migraciones.MIGRACIONES_DIR)]
     assert "0001_pruebas" in nombres
+
+
+def test_migraciones_del_repositorio_en_orden():
+    versiones = [version for version, _ in migraciones.listar(migraciones.MIGRACIONES_DIR)]
+    assert versiones == ["0001_pruebas", "0002_calibraciones", "0003_pruebas_calibracion"]

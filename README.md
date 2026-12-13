@@ -92,11 +92,71 @@ Las migraciones son los cambios de esquema de PostgreSQL. Viven en `backend/migr
 - **Inmutables:** un archivo ya aplicado no se edita. Un cambio de esquema nuevo va en un archivo nuevo con el siguiente número.
 - **Si falla:** el servicio `migraciones` termina con código distinto de 0 y el log nombra el archivo que falló. Ese archivo no se aplica, el backend no arranca hasta que se corrija y se vuelva a ejecutar `docker compose up -d`. Lo ya aplicado se conserva.
 
+## Calibración por software (spec 003)
+
+La calibración convierte las cuentas crudas del HX711 en kg y calcula el centro de presión (COP) en el backend; el firmware no calcula nada. Lo que hace:
+
+- **Cero:** la tara (`POST /dispositivo/tarar`) registra el vacío como cero en PostgreSQL. Una prueba real exige un cero de menos de 5 min.
+- **Conversión y malla de 9 posiciones:** la persona coloca una pesa en cada una de las 9 posiciones de ajuste; el backend ajusta un modelo de posición (`polinomio_posicion_v1`) con esas capturas.
+- **Validación con persona:** 5 posiciones de validación (V1..V5) y una persona de pie comprueban el modelo. Criterios: error de peso ≤ **2 %** y error de COP ≤ **8 mm** (D-010) en las posiciones de validación, y error de peso ≤ 2 % con la persona. Si algún criterio falla, la calibración queda `rechazada` y no se usa.
+- **Validación rápida:** 3 posiciones (centro y diagonal C2–C4) con la pesa de 20 lb. Vale **12 h**; si falla, la calibración vigente queda *en duda* y no se usan pruebas hasta que una validación pase.
+
+**Posiciones sobre la placa.** Origen en el centro de los 4 apoyos; apoyos a ±250 mm. Vista superior con el montaje `C3 C2 / C4 C1`: +x hacia la derecha (lado de C1 y C2) y +y hacia arriba (lado de C2 y C3). Marcar en la placa:
+
+| Id | x (mm) | y (mm) | Pesa | Uso |
+|---|---|---|---|---|
+| A1 | −200 | 200 | 20 lb | ajuste |
+| A2 | 0 | 200 | 20 lb | ajuste |
+| A3 | 200 | 200 | 20 lb | ajuste y validación rápida |
+| A4 | 200 | 0 | 20 lb | ajuste |
+| A5 | 0 | 0 | 20 lb | ajuste y validación rápida (centro) |
+| A6 | −200 | 0 | 20 lb | ajuste |
+| A7 | −200 | −200 | 20 lb | ajuste y validación rápida |
+| A8 | 0 | −200 | 20 lb | ajuste |
+| A9 | 200 | −200 | 20 lb | ajuste |
+| V1 | −100 | 100 | 20 lb | validación |
+| V2 | 100 | 100 | 20 lb | validación |
+| V3 | 100 | −100 | 20 lb | validación |
+| V4 | −100 | −100 | 20 lb | validación |
+| V5 | 0 | 0 | 10 lb | validación (centro) |
+
+La tolerancia de colocación es de ±5 mm. La persona se pesa con una báscula de 0,1 kg.
+
+**Qué se necesita:**
+- Pesas de 20 lb y 10 lb con su masa **verificada** (la masa que se introduce, en kg).
+- Báscula de 0,1 kg para el peso de la persona.
+- `sens.json` con la sensibilidad aproximada por celda, en cuentas/kg: `{"C1": <cuentas/kg>, "C2": <cuentas/kg>, "C3": <cuentas/kg>, "C4": <cuentas/kg>}`. Lo crea la persona; **no está en el repositorio**.
+- El backend con PostgreSQL disponible (si no, `calibrar` responde `503`).
+
+**Script de laboratorio** (`scripts/calibrar_plataforma.py`, solo biblioteca estándar). Desde la raíz del repositorio, con el backend en `http://127.0.0.1:8000` (ajustar `--url` si se cambió `BACKEND_PORT`):
+
+```bash
+python scripts/calibrar_plataforma.py calibrar --sensibilidades sens.json --pesas 20lb=<kg> 10lb=<kg> --peso-persona <kg>
+python scripts/calibrar_plataforma.py validar-rapida
+python scripts/calibrar_plataforma.py estado
+python scripts/calibrar_plataforma.py listar
+python scripts/calibrar_plataforma.py retirar --id <uuid> --motivo "estructura movida"
+```
+
+`calibrar` imprime la indicación de cada paso y espera Enter; si una captura se rechaza, muestra el motivo y repite el paso. Al terminar imprime el estado, los criterios fallidos, los errores máximos y el id. `estado` muestra la calibración vigente y el cero; `retirar` quita la vigente con un motivo obligatorio. Códigos de salida: `0` aceptada o pasa, `1` rechazada o falla, `2` error de uso o de comunicación.
+
+**Simulado (SIMULADO):** para probar el procedimiento sin hardware, `calibrar --simulado` arranca el simulador en el mismo proceso, mueve una pesa virtual y no pide Enter:
+
+```bash
+python scripts/calibrar_plataforma.py calibrar --simulado
+```
+
+Todas sus líneas van marcadas con `SIMULADO:`. Los pesos, la mecánica y los resultados son **SIMULADOS** (inventados): no representan a ninguna persona ni a la plataforma real y no sirven para medir.
+
+**Aviso:** esta herramienta es de investigación y apoyo. Sus resultados no constituyen un diagnóstico médico.
+
 ## Simulador del ESP32
 
 El simulador (`scripts/simulador_esp32.py`, firmware `simulador-0.2`) se conecta al backend por WebSocket igual que el ESP32 real y envía **datos SIMULADOS**. La señal se genera en kg SIMULADOS (10 kg ± 0,5 kg con fases distintas) y se transforma en **cuentas crudas SIMULADAS** con un cero y una sensibilidad por celda inventados (con signos distintos), que **no son los de la plataforma** ni los de ninguna calibración; la señal no es representativa de ninguna persona ni de ningún ensayo real. Sus mensajes llevan `origen: "simulado"` y **no** llevan calibración (el backend asigna `SIMULADO` al registro de la prueba). `tarar` devuelve un vacío SIMULADO.
 
 El contrato ESP32↔backend v1.0 usa lecturas crudas de 24 bits (D-009); la conversión a kg es de la spec 003.
+
+**Pesa virtual y mecánica SIMULADA (spec 003).** El simulador puede colocar una pesa virtual (`colocar_pesa`), una persona virtual (`colocar_persona`, con el COP oscilando alrededor de (10, −5) mm) o quitarlas (`quitar_pesa`). Entonces la señal sale de una mecánica **SIMULADA**: cero y sensibilidad inventados por celda, pérdida de carga que depende de la posición (el centro responde un 15 % más que las esquinas), factor por celda, deriva del cero y ruido gaussiano con semilla fija. Son los escenarios de la verificación: deriva excesiva (`configurar(deriva_cuentas_por_s={"C1": 400})`), ruido excesivo (`configurar(ruido_cuentas=2000)`) y cambio de mecánica (`cambiar_mecanica(factor_celda={"C1": 1.25})`). **Por defecto el simulador no cambia**: sin pesa virtual emite la señal senoidal de siempre, y `tarar` devuelve el vacío SIMULADO.
 
 Desde el host (con el backend publicado en `127.0.0.1`; ajustar el puerto si se cambió `BACKEND_PORT`):
 
@@ -143,16 +203,18 @@ El frontend inicia y detiene las pruebas con REST, y el backend envía el comand
 `scripts/verificar_entorno.py` comprueba el entorno Docker completo de extremo a extremo, usando el simulador:
 
 ```bash
-python scripts/verificar_entorno.py              # infraestructura y flujos A, B y C
+python scripts/verificar_entorno.py              # infraestructura, flujos A, B y C, y calibración
 python scripts/verificar_entorno.py --solo infra # solo I01..I12
 python scripts/verificar_entorno.py --solo flujo # solo F01..F39
+python scripts/verificar_entorno.py --solo calibracion # solo C01..C15 (y las finales)
 ```
 
 - **Qué hace:** deja el entorno arriba, ejecuta las comprobaciones (cada una es una fila PASA/FALLA con su requisito), detiene y restaura PostgreSQL, MongoDB y el backend cuando un escenario lo necesita, y al final imprime la tabla. Sale con código 0 solo si todas las filas pasan.
-- **Duración:** menos de 10 minutos (la fila `T` lo comprueba).
+- **Duración:** menos de 10 minutos sin el grupo de calibración. El grupo `calibracion` (C01..C15) añade unos 10 minutos (dos calibraciones completas con el simulador y dos validaciones rápidas); con él el límite es de 20 minutos (la fila `T` lo comprueba).
 - **Requisitos:** Docker Desktop en marcha y un `.env` en la raíz del repositorio. No se publica ningún secreto.
 - **Seguridad de los datos:** no borra volúmenes (no usa `down -v`), no imprime valores de `.env` y solo borra los registros `origen='simulado'` que la propia verificación creó. Al terminar deja el entorno sano y el simulador detenido.
-- **Comprobaciones:** `I01..I12` (infraestructura: compose, arranque, salud, puertos, caídas de bases, frontend y logs), `F01..F39` (migraciones, conexión, control de pruebas, recepción de muestras, fallos y recuperación) y `F36`/`F37` (estado final sin cambios en `.env` ni en git, y registros previos intactos).
+- **Comprobaciones:** `I01..I12` (infraestructura: compose, arranque, salud, puertos, caídas de bases, frontend y logs), `F01..F39` (migraciones, conexión, control de pruebas, recepción de muestras, fallos y recuperación), `F36`/`F37` (estado final sin cambios en `.env` ni en git, y registros previos intactos) y `C01..C15` (calibración, spec 003: cero, calibración completa con el simulador, ficha, inmutabilidad, rechazos, validación rápida, retirada, procedimiento en curso y limpieza).
+- **Calibración en la verificación:** todo es **SIMULADO**. Antes de empezar guarda la calibración simulada vigente y la retira; al terminar borra solo las calibraciones, ceros y validaciones simulados que creó y restaura la vigente previa. `C15` comprueba que los conteos son los iniciales y que las respuestas no contienen secretos.
 - **Filas de la enmienda D-009 (lecturas crudas):**
   - `F38`: muestras con decimal, fuera de rango o bool inválidas; negativas y extremos válidos (cliente WebSocket directo que se presenta como simulado).
   - `F39`: `tarar` con `terminado` sin vacío válido se rechaza (502 `dispositivo_rechazo`); con vacío válido se acepta (200) y `ultimo_vacio` se actualiza.

@@ -4,9 +4,9 @@
 > Al iniciar sesión, usar `/contexto`.
 
 - **Última actualización:** 2026-12-13
-- **Feature activa:** 003 calibracion-malla
-- **Fase:** plan aprobado (T01–T35, D-010; umbral COP 8 mm)
-- **Siguiente paso:** `/implementar 003`. Verificación E2E: `python scripts/verificar_entorno.py`.
+- **Feature activa:** ninguna (003 implementada; pendiente la primera calibración real)
+- **Fase:** 003 implementada (T01–T35); 406 tests pytest; E2E 67/68 (F20 falló una vez por carrera de tiempos; `--solo flujo` 42/42) (2026-12-13)
+- **Siguiente paso:** la persona hace la primera calibración real con `scripts/calibrar_plataforma.py` (requiere firmware con crudos, spec 006) o `/spec calculo-cop`. Verificación E2E: `python scripts/verificar_entorno.py` (~13 min).
 - **Entorno:** levantado con `docker compose up -d --build` (2026-12-12). Disco C muy justo (~6 GB libres antes del build).
 - **Hoja de ruta:** 001 infra-base → 002 adquisicion-control (+ simulador, + enmienda D-009 de lecturas crudas) → 003 calibracion-malla → calculo-cop → plotter-cop → persistencia-series (MongoDB) → firmware-wifi-ws → **login-roles** → **proxy-https** (HTTPS/WSS + modo producción del frontend) → **despliegue-servidor** (servidor propio con `docker compose`, IP pública o dominio y certificado para HTTPS/WSS). Los números se asignan al abrir cada `/spec` (ya existe `specs/003-calibracion-malla/`, creada por la persona).
 - **Despliegue (acordado 2026-12-12):** servidor propio con el mismo `docker compose` (como prevé la constitución II/VIII); se descartó AWS. Desarrollo y pruebas siguen en local.
@@ -27,7 +27,7 @@
 | NNN | Título | Estado |
 |---|---|---|
 | 001 | Infraestructura base (compose, Postgres, Mongo, salud) | Implementada (2026-12-12) |
-| 003 | Calibración por software con malla de 9 posiciones | Aprobada (2026-12-12) |
+| 003 | Calibración por software con malla de 9 posiciones | Implementada (2026-12-13) |
 | 002 | Adquisición y control (contrato ESP32↔backend, REST, simulador, verificación e2e) | Implementada (2026-12-12), con enmienda D-009 (lecturas crudas) |
 
 ## Verificación T16 (spec 001) — 2026-12-12, parcial (Claude)
@@ -43,6 +43,8 @@
 - ⏳ No verificadas (opcionales): #4, #12, #14, #15, #16 y RNF-07 en Linux.
 
 ## Bloqueos / notas
+- F20 (spec 002) es intermitente: a veces cuenta 1 válida menos que el simulador (muestra en tránsito al terminar la prueba). Revisar si se repite.
+- El test de rendimiento de la conversión (RNF-01, < 10 ms) puede fallar en Windows con el equipo cargado.
 - Disco C: ~5 GB libres tras limpieza de la persona (2026-12-12); vigilar antes de la spec de persistencia en MongoDB.
 - Firmware actual envía a 5 Hz (`INTERVALO_MS = 200`), no 10 Hz: resolver en la 006.
 - Backend publicado solo en 127.0.0.1: un ESP32 real por WiFi no podrá conectarse (resolver en 006 o spec del proxy).
