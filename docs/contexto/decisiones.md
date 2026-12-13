@@ -11,6 +11,27 @@ Formato:
 
 ---
 
+## D-009 — Lecturas crudas del HX711 en el contrato ESP32↔backend (enmienda de la 002 por la 003)  (2026-12-12 · Aceptada)
+**Contexto:** la spec 003 (calibración por software con malla de 9 posiciones) necesita corregir la pérdida de carga
+dependiente de la posición, que un factor por celda en el firmware no corrige, y conservar los datos sin modificar
+para poder recalcular con otra calibración (Constitución IV). Enmienda: `specs/003-calibracion-malla/enmienda-002.md`.
+**Decisión:**
+- Constitución v1.1, principio II: el firmware envía lecturas **crudas** (cuentas del HX711, sin factor ni tara);
+  la calibración y el cero se aplican en el backend.
+- Reemplaza el punto 4 de D-008: la muestra lleva `celdas_crudo {C1..C4}` con **enteros con signo de 24 bits**
+  (−8 388 608 … 8 388 607), **una conversión del HX711 por muestra** (sin promediar en el firmware).
+- El contrato ESP32↔backend **se mantiene en 1.0**, redefinido antes de su integración (ningún firmware lo usa).
+- La presentación ya no lleva `calibracion`. `tarar` devuelve `vacio_crudo {C1..C4}` (media en cuentas) y `lecturas`;
+  el dispositivo no guarda ni aplica la tara. REST: `POST /dispositivo/tarar` devuelve el vacío; `GET /estado` muestra
+  `dispositivo.ultimo_vacio` en lugar de `dispositivo.calibracion`.
+- Calibración del registro de prueba asignada por el backend: `SIMULADO` (origen simulado) o `sin_calibracion` (real)
+  hasta que la 003 la sustituya por la calibración vigente.
+- Plan de la enmienda (plan 002 §7, aprobado 2026-12-12): `LECTURAS_TARA = 30` (≈ 3 s a 10 SPS, dentro de la espera
+  de 5 s); lo fija el backend y viaja en el comando `tarar` como `lecturas`. `GET /estado` expone
+  `dispositivo.ultimo_vacio = {vacio_crudo, lecturas}` (en memoria hasta la 003). Sin migración nueva.
+**Consecuencias:** retrabajo de la 002 como tareas de enmienda (T32+); `factorCal1..4` del sketch dejan de usarse en el
+canal WebSocket (siguen en el Serial de depuración y no se modifican); la 003 de calibración va antes del cálculo del COP.
+
 ## D-008 — Decisiones técnicas del plan de la spec 002 (adquisicion-control)  (2026-12-12 · Aceptada)
 **Contexto:** plan de `specs/002-adquisicion-control/plan.md` §6.
 **Decisión:**

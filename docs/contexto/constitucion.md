@@ -1,7 +1,7 @@
 # Constitución de SwayScan
 
-- **Versión:** 1.0
-- **Fecha:** 2026-12-11
+- **Versión:** 1.1
+- **Fecha:** 2026-12-12 (v1.1: lecturas crudas, ver D-009)
 
 Principios no negociables del proyecto. Toda spec, plan y tarea debe cumplirlos.
 Cambiarlos requiere una entrada en [decisiones.md](decisiones.md) y subir la versión.
@@ -53,7 +53,8 @@ ESP32 + 4×HX711 ──WSS──▶ │ Proxy HTTPS ─▶ Backend Python (FastA
   (10 Hz, 4 canales) y recibe comandos (`iniciar`, `detener`, `tarar`). Sin broker intermedio.
 - **Configuración del ESP32:** WiFiManager (portal cautivo) para la red WiFi **y** la dirección del backend
   (IP o dominio). Reemplaza a `apwifieeprommode.h`.
-- **El firmware solo adquiere y envía** lecturas calibradas de cada celda; no calcula COP ni métricas.
+- **El firmware solo adquiere y envía** lecturas **crudas** de cada celda (cuentas del HX711, sin factor ni tara);
+  la calibración y el cero se aplican en el backend. No calcula COP ni métricas.
 - **La medición se inicia y detiene desde un botón del frontend**: frontend → backend (REST) → ESP32 (comando).
   El ESP32 no transmite si no hay una prueba activa.
 - **El backend es la única fuente de verdad**: autenticación, cálculo (COP, características, inferencia) y persistencia.

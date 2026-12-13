@@ -4,12 +4,12 @@
 > Al iniciar sesión, usar `/contexto`.
 
 - **Última actualización:** 2026-12-12
-- **Feature activa:** ninguna (002 cerrada)
-- **Fase:** spec 002 implementada
-- **Siguiente paso:** `/spec calculo-cop` (lo lanza la persona). Verificación E2E: `python scripts/verificar_entorno.py` (49/49 PASA el 2026-12-12).
+- **Feature activa:** 002 adquisicion-control — enmienda D-009 (lecturas crudas)
+- **Fase:** plan de la enmienda aprobado (T32–T44)
+- **Siguiente paso:** `/implementar 002` (T32–T44). Después: aclarar la spec 003 calibracion-malla. Verificación E2E: `python scripts/verificar_entorno.py`.
 - **Entorno:** levantado con `docker compose up -d --build` (2026-12-12). Disco C muy justo (~6 GB libres antes del build).
-- **Hoja de ruta:** 001 infra-base → 002 adquisicion-control (+ simulador) → calculo-cop → plotter-cop → persistencia-series (MongoDB) → firmware-wifi-ws → **login-roles** → **proxy-https** (HTTPS/WSS + modo producción del frontend) → **despliegue-ec2** (EC2 + IP elástica + dominio + certificado; requiere D-009 que cambie la regla 6 de `CLAUDE.md`). Los números se asignan al abrir cada `/spec` (ya existe `specs/003-calibracion-malla/`, creada por la persona).
-- **Despliegue (acordado 2026-12-12):** AWS EC2 `t3.small` con el mismo `docker compose` (sin Amplify ni CloudFront; MongoDB sigue en contenedor). Presupuesto: créditos de la cuenta nueva (100 USD), uso previsto ≤ 2 meses (~20 USD/mes encendido 24/7). Crear la instancia solo cuando se pruebe el ESP32 real por WiFi.
+- **Hoja de ruta:** 001 infra-base → 002 adquisicion-control (+ simulador, + enmienda D-009 de lecturas crudas) → 003 calibracion-malla → calculo-cop → plotter-cop → persistencia-series (MongoDB) → firmware-wifi-ws → **login-roles** → **proxy-https** (HTTPS/WSS + modo producción del frontend) → **despliegue-servidor** (servidor propio con `docker compose`, IP pública o dominio y certificado para HTTPS/WSS). Los números se asignan al abrir cada `/spec` (ya existe `specs/003-calibracion-malla/`, creada por la persona).
+- **Despliegue (acordado 2026-12-12):** servidor propio con el mismo `docker compose` (como prevé la constitución II/VIII); se descartó AWS. Desarrollo y pruebas siguen en local.
 
 ## Hecho
 - Gobernanza de IA (`CLAUDE.md`, `GOBERNANZA_IA.md`, `.claude/settings.json`).
@@ -27,7 +27,8 @@
 | NNN | Título | Estado |
 |---|---|---|
 | 001 | Infraestructura base (compose, Postgres, Mongo, salud) | Implementada (2026-12-12) |
-| 002 | Adquisición y control (contrato ESP32↔backend, REST, simulador, verificación e2e) | Implementada (2026-12-12) |
+| 003 | Calibración por software con malla de 9 posiciones | En aclaración |
+| 002 | Adquisición y control (contrato ESP32↔backend, REST, simulador, verificación e2e) | Implementada (2026-12-12); enmienda D-009 en curso |
 
 ## Verificación T16 (spec 001) — 2026-12-12, parcial (Claude)
 - ✅ #1 `docker compose config`: sin errores.

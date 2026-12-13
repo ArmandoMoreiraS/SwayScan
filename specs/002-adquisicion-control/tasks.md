@@ -405,3 +405,188 @@
 | RNF-11 | T04, T06, T08, T10, T12, T15, T17 |
 | RNF-12 | T14, T21, T22 (sin dependencias nuevas: `websockets`, `psycopg`, stdlib) |
 | RNF-13 | T01, T22 |
+
+---
+
+# Enmienda 2026-12-12 (D-009): lecturas crudas del HX711 — tareas T32–T44
+
+- **Plan:** [plan.md §7](plan.md) (los apartados "§7.x" se refieren a él). **No se desmarca T01–T31**: la enmienda las modifica con tareas nuevas. T31 (E2E) se vuelve a ejecutar en T44 sobre la versión enmendada.
+- Las reglas generales del inicio de este archivo siguen vigentes (español, no tocar `firmware/`, `frontend/`, `.env`; no `curl`, no `docker compose config` sin `-q`, no `down -v`; sin dependencias nuevas; cambios mínimos, sin reformatear).
+- **Sin migración nueva**: `backend/migrations/0001_pruebas.sql` no se toca (plan §7.5). Tampoco cambian `app/ws/dispositivo.py`, `app/api/pruebas.py`, `app/infra/*`, `app/main.py`, `docker-compose.yml` ni `Dockerfile`.
+- Orden: contratos (T32–T33) → tests (T34, T36–T38) → implementación de dominio (T35, T39) → simulador (T40) → verificación (T41–T42) → README (T43) → E2E (T44).
+- Entre T34 y T39 la suite completa `pytest -q` **puede fallar** (los tests nuevos van antes que el código); cada tarea indica qué archivo debe pasar. Al terminar T39 debe pasar todo.
+
+## T32 — Contrato ESP32 ↔ backend: lecturas crudas  `[ ]` `[P]`
+- **Cubre:** RF-01, RF-02, RF-04, RF-05, RF-06, RF-18, RNF-13
+- **Depende de:** —
+- **Archivos:** `docs/contratos/esp32-backend-v1.md` (modificar; la cabecera sigue siendo "versión 1.0")
+- **Qué hacer** (plan §7.1, §7.4; enmienda §3):
+  1. §3.1 `presentacion`: eliminar la fila `calibracion` y quitarla del ejemplo (usar el ejemplo de plan §7.1, `firmware` `simulador-0.2`); añadir la frase "El dispositivo no calibra ni conoce la calibración; la asigna el backend. Si envía `calibracion`, se ignora."
+  2. §3.2 `muestra`: sustituir `celdas_kg` por `celdas_crudo` con la descripción: exactamente las claves `C1..C4` (montaje `C3 C2 / C4 C1`); valores **enteros** con signo de 24 bits (−8 388 608 … 8 388 607) tal como los entrega el HX711, **sin tara, sin factor, sin promediar** (una conversión por muestra); el signo depende del cableado de cada celda; un valor decimal (`1.5`, `1.0`), booleano o fuera de rango es inválido; sin rangos físicos. Mantener "no existe el campo `total`". Ejemplo **SIMULADO** de plan §7.1. Reescribir la frase "El total se calcula en el backend a partir de `celdas_kg`" como "El total, si se necesita, lo calcula el backend".
+  3. §3.3 `respuesta`: para `tarar` con `resultado = "terminado"` añadir los campos obligatorios `vacio_crudo` (objeto `C1..C4`, media de las lecturas crudas en cuentas, número con decimales, dentro del rango de 24 bits) y `lecturas` (entero ≥ 1); una respuesta `terminado` sin ellos o con ellos inválidos se trata como `rechazado`. Ejemplo **SIMULADO** de plan §7.1.
+  4. §4 comandos: `tarar` = "pide al dispositivo medir el vacío (plataforma descargada) y devolver sus medias crudas; el dispositivo **no** guarda ni aplica la tara"; añadir el campo opcional `lecturas` (int ≥ 1, lo fija el backend; ejemplo `{"tipo":"tarar","id":"c3","lecturas":30}`); espera máxima 5 s (a 10 SPS, 30 lecturas ≈ 3 s).
+  5. §6: en "Estructura inválida" añadir "valor que no es entero o está fuera de −8 388 608 … 8 388 607".
+  6. §8 Cambios: añadir la entrada "1.0 (2026-12-12, redefinida antes de su integración por la enmienda de la spec 003, D-009): `celdas_kg` → `celdas_crudo` (enteros de 24 bits), se elimina `presentacion.calibracion`, `tarar` devuelve `vacio_crudo` y `lecturas`."
+  7. Párrafo inicial: sustituir "hoy el firmware habla el Serial v1 a 5 Hz" por "hoy el firmware habla el Serial v1 a 5 Hz con kg; la 006 enviará crudos a 10 Hz".
+- **Hecho cuando:** `grep -c "celdas_kg" docs/contratos/esp32-backend-v1.md` ≤ 1 (solo la entrada de "Cambios"); `grep -c "celdas_crudo\|vacio_crudo\|8 388 607" docs/contratos/esp32-backend-v1.md` ≥ 6; `grep -n "calibracion" docs/contratos/esp32-backend-v1.md` solo aparece en frases que dicen que no se envía/se ignora o en "Cambios".
+
+## T33 — Contrato REST v1.1: tarar con vacío y estado  `[ ]` `[P]`
+- **Cubre:** RF-14, RF-15, RF-16
+- **Depende de:** —
+- **Archivos:** `docs/contratos/rest-v1.md` (modificar; sigue "versión 1.1")
+- **Qué hacer** (plan §7.2): (1) `POST /dispositivo/tarar`: éxito `200` con `{"resultado","ultima_tara","vacio_crudo","lecturas"}` (ejemplo de plan §7.2, **SIMULADO**); añadir al `502 dispositivo_rechazo` "o el dispositivo respondió `terminado` sin un vacío válido". (2) `GET /estado`: quitar `calibracion` de `dispositivo` (en el ejemplo con dispositivo, en el de sin dispositivo y en las frases que lo mencionen); añadir `ultimo_vacio` (`{"vacio_crudo":{C1..C4},"lecturas":n}` o `null`) con el ejemplo de plan §7.2; documentar que `ultima_tara` y `ultimo_vacio` son `null` hasta la primera tara, se conservan mientras el backend viva y solo cambian con una tara terminada y válida. (3) El objeto `prueba` mantiene `calibracion`: añadir "la asigna el backend: `SIMULADO` si el origen es `simulado`, `sin_calibracion` si es `real` (la 003 la sustituirá por la calibración vigente)". (4) Actualizar `firmware` de los ejemplos a `simulador-0.2`. (5) "Cambios": añadir "1.1 (2026-12-12, ajustada antes de su integración por la enmienda de la 003, D-009): `POST /dispositivo/tarar` devuelve `vacio_crudo` y `lecturas`; `GET /estado` elimina `dispositivo.calibracion` y añade `dispositivo.ultimo_vacio`." No tocar `GET /health`.
+- **Hecho cuando:** `git diff docs/contratos/rest-v1.md` no modifica la sección de `GET /health`; `grep -c "ultimo_vacio\|vacio_crudo" docs/contratos/rest-v1.md` ≥ 5; en `GET /estado` no queda `"calibracion"` dentro de `dispositivo` (solo en el objeto `prueba`).
+
+## T34 — Tests de mensajes: crudos de 24 bits y vacío de `tarar`  `[ ]` `[P]`
+- **Cubre:** RF-02, RF-04, RF-06, RF-18, RNF-11, RNF-13
+- **Depende de:** —
+- **Archivos:** `backend/tests/test_mensajes_dispositivo.py` (modificar)
+- **Qué hacer** (plan §7.3, §7.4, §7.8): adaptar los tests existentes al nuevo contrato y añadir los nuevos. Sobre lo existente: `parsear_presentacion` se prueba **sin** `calibracion` (válida); una presentación con `calibracion` extra también es válida (se ignora); desaparece el caso "`calibracion` vacía"; `validar_muestra` usa la clave `celdas_crudo` con enteros (p. ej. `{"C1": 330000, "C2": -289750, "C3": 265000, "C4": -209750}`) y el resultado `MuestraDisp.celdas_crudo` (dict[str, int]); los casos de rechazo antiguos (3 celdas, 5 celdas, claves distintas, `"abc"`, `nan`, `inf`) pasan a `celdas_crudo`.
+  Tests nuevos (parametrizados con `@pytest.mark.parametrize`; el valor se pone en `C1` y el resto son enteros válidos):
+  - válidos: `0`, `-1`, `8388607`, `-8388608`, `123456`.
+  - inválidos (devuelven `str`): `8388608`, `-8388609`, `1.5`, `1.0`, `True`, `False`, `"5"`, `None`, `float("nan")`, `float("inf")`, `[1]`.
+  - una muestra con la clave antigua `celdas_kg` (y sin `celdas_crudo`) → `str` que contiene `celdas_crudo`.
+  - `es_crudo_24`: `True` para `0`, `8388607`, `-8388608`; `False` para `True`, `1.0`, `8388608`, `"1"`.
+  - `parsear_respuesta` de `tarar`: con `vacio_crudo` válido (`{"C1":120000.4,"C2":-84999.6,"C3":40000.2,"C4":-15000.1}`, `lecturas` 30) → `Respuesta` con ambos campos rellenos (`lecturas == 30`); sin ellos → `Respuesta` con `vacio_crudo is None` y `lecturas is None` (no es `str`); con 3 celdas, con un valor `True`, con un valor `8388608.0`, con `lecturas` 0, `True` o `1.0` → el campo inválido queda en `None`; una respuesta `aceptado` con campos extra no los lee (quedan `None`).
+  - `comando("tarar", "c3", lecturas=30) == {"tipo":"tarar","id":"c3","lecturas":30}`; `comando("tarar","c3")` no incluye `lecturas`; `comando("iniciar","c1","uuid")` no cambia.
+- **Hecho cuando:** `cd backend && .venv/Scripts/python.exe -m pytest tests/test_mensajes_dispositivo.py --collect-only -q` colecta ≥ 45 tests (fallan hasta T35) y `ruff check tests` sin errores.
+
+## T35 — Implementar crudos de 24 bits en `mensajes_dispositivo`  `[ ]`
+- **Cubre:** RF-02, RF-04, RF-06, RF-18, RNF-13
+- **Depende de:** T34
+- **Archivos:** `backend/app/domain/mensajes_dispositivo.py` (modificar)
+- **Qué hacer** (plan §7.3, §7.4), cambios mínimos sobre el archivo actual:
+  - Añadir `CRUDO_MIN = -8_388_608`, `CRUDO_MAX = 8_388_607` y `def es_crudo_24(valor) -> bool: return type(valor) is int and CRUDO_MIN <= valor <= CRUDO_MAX` (docstring: `type(...) is int` excluye `bool` y `float`, como `1.0`).
+  - `Presentacion`: eliminar el campo `calibracion`; en `parsear_presentacion` quitar `"calibracion"` del bucle de campos obligatorios y de la construcción (un `calibracion` extra se ignora).
+  - `MuestraDisp`: `celdas_kg: dict[str, float]` → `celdas_crudo: dict[str, int]`. `validar_muestra`: lista de campos obligatorios con `celdas_crudo`; validarlo como dict con claves exactas `C1..C4` y cada valor con `es_crudo_24`, motivo `"campo_invalido:celdas_crudo"`; devolver `celdas_crudo={c: celdas[c] for c in CELDAS}`. Quitar `import math` si queda sin uso. Actualizar el docstring del módulo ("solo enteros de 24 bits; no se validan rangos físicos").
+  - `Respuesta`: añadir `vacio_crudo: dict[str, float] | None = None` y `lecturas: int | None = None` (`motivo` también pasa a `= None`). `parsear_respuesta`: igual que ahora para `id`/`resultado`/`motivo`; además `vacio_crudo` solo se lee si `resultado == "terminado"`: dict con claves exactas `C1..C4`, cada valor `int`/`float` (no `bool`), finito y dentro de `[CRUDO_MIN, CRUDO_MAX]` → `{c: float(v)}`; si no, `None`. `lecturas` solo si `resultado == "terminado"`, `type(v) is int` y `>= 1`; si no, `None`. **Nunca** devolver `str` por estos dos campos.
+  - `comando(tipo, id, prueba_id=None, lecturas=None)`: añade `"lecturas"` solo si `lecturas is not None`.
+- **Hecho cuando:** `cd backend && .venv/Scripts/python.exe -m pytest tests/test_mensajes_dispositivo.py -q` pasa y `ruff check app/domain/mensajes_dispositivo.py tests/test_mensajes_dispositivo.py` sin errores (otros tests pueden seguir fallando hasta T39).
+
+## T36 — Dobles de prueba, calibración asignada y estado (tests)  `[ ]`
+- **Cubre:** RF-02, RF-14, RF-26, RNF-11
+- **Depende de:** T35
+- **Archivos:** `backend/tests/falsos.py` (modificar), `backend/tests/test_prueba.py` (añadir al final), `backend/tests/test_servicio_dispositivo.py` (modificar)
+- **Qué hacer** (plan §7.3, §7.5, §7.8):
+  - `falsos.py`: `presentacion()` sin `calibracion` (`firmware="simulador-0.2"`, docstring "firmware simulado"); `muestra_json` usa `"celdas_crudo": {"C1": 1000, "C2": -1000, "C3": 2000, "C4": -2000}` y su docstring dice "enteros crudos"; `ConexionFalsa`: nuevos atributos `tara_resultado: str = "terminado"` y `tara_con_vacio: bool = True`; en `enviar_json`, para `tarar` el `resultado` es `self.tara_resultado` y, si es `"terminado"` y `tara_con_vacio`, la respuesta añade `"vacio_crudo": {"C1": 120000.4, "C2": -84999.6, "C3": 40000.2, "C4": -15000.1}` y `"lecturas": msg.get("lecturas", 1)`; si `auto` es `None` sigue sin responder. Actualizar el docstring de la clase. `RepoMemoria` no cambia (sigue guardando `calibracion`).
+  - `test_prueba.py`: añadir tests de `from app.domain.prueba import calibracion_para`: `calibracion_para("simulado") == "SIMULADO"`, `calibracion_para("real") == "sin_calibracion"` y `calibracion_para("otro") == "sin_calibracion"`.
+  - `test_servicio_dispositivo.py`: en el test que comprueba `estado()["dispositivo"]` conectado, sustituir `dispositivo["calibracion"] == "SIMULADO"` por `"calibracion" not in dispositivo`, `dispositivo["ultimo_vacio"] is None` y `dispositivo["ultima_tara"] is None`; en el de sin dispositivo, las claves esperadas de `dispositivo` pasan a `conectado, firmware, origen, contrato, conectado_desde, ultima_tara, ultimo_vacio` (sin `calibracion`) con `ultimo_vacio is None`.
+- **Hecho cuando:** `cd backend && .venv/Scripts/python.exe -m pytest tests/test_prueba.py tests/test_servicio_dispositivo.py --collect-only -q` colecta sin errores de importación y `ruff check tests` sin errores (los tests nuevos fallan hasta T39).
+
+## T37 — Tests del servicio: tarar con vacío y calibración del registro  `[ ]`
+- **Cubre:** RF-05, RF-06, RF-14, RF-15, RF-26, RNF-11
+- **Depende de:** T36
+- **Archivos:** `backend/tests/test_servicio_pruebas.py` (modificar)
+- **Qué hacer** (plan §7.5, §7.6; mismo estilo `asyncio.run` + `falsos.py`):
+  1. `iniciar` con `presentacion("simulado")`: el registro del `RepoMemoria` tiene `calibracion == "SIMULADO"` y `estado()["prueba_activa"]["calibracion"] == "SIMULADO"`. Otro test con `presentacion("real")`: `calibracion == "sin_calibracion"`.
+  2. `tarar` ok: el comando `tarar` recibido por la `ConexionFalsa` tiene `lecturas == 30` (importar `from app.acquisition import servicio as modulo_servicio` y comprobar también `modulo_servicio.LECTURAS_TARA == 30`); el resultado contiene `resultado == "terminado"`, `ultima_tara`, `vacio_crudo == {"C1": 120000.4, "C2": -84999.6, "C3": 40000.2, "C4": -15000.1}` y `lecturas == 30`; `estado()["dispositivo"]["ultimo_vacio"] == {"vacio_crudo": {...mismo...}, "lecturas": 30}` y `"calibracion" not in estado()["dispositivo"]`.
+  3. `tarar` con `conn.tara_con_vacio = False`: `ErrorDominio` `dispositivo_rechazo` (502); `ultimo_vacio is None` y `ultima_tara is None`.
+  4. `tarar` con `conn.tara_resultado = "rechazado"`: `dispositivo_rechazo` (502).
+  5. Tras una tara válida, una segunda con `tara_con_vacio=False` falla con 502 y **conserva** el `ultimo_vacio` y la `ultima_tara` anteriores.
+  Mantener los tests de tarar existentes (prueba activa → 409 y sin comando, sin dispositivo → 409, sin respuesta → 504).
+- **Hecho cuando:** `pytest tests/test_servicio_pruebas.py --collect-only -q` colecta ≥ 21 tests sin errores de importación (los nuevos fallan hasta T39) y `ruff check tests` sin errores.
+
+## T38 — Tests de API REST y WebSocket del dispositivo  `[ ]` `[P]`
+- **Cubre:** RF-02, RF-14, RF-15, RF-16, RNF-11
+- **Depende de:** T36
+- **Archivos:** `backend/tests/test_api_pruebas.py` (modificar), `backend/tests/test_ws_dispositivo.py` (modificar)
+- **Qué hacer** (plan §7.2):
+  - `test_api_pruebas.py`: en el test de `GET /estado` sin dispositivo, las claves de `dispositivo` pasan a `conectado, firmware, origen, contrato, conectado_desde, ultima_tara, ultimo_vacio` (sin `calibracion`) con `ultimo_vacio is None`; en el test con dispositivo, `dispositivo["calibracion"] == "SIMULADO"` pasa a `"calibracion" not in dispositivo`; `POST /dispositivo/tarar` 200: `datos["vacio_crudo"]` tiene las claves `C1..C4`, `datos["lecturas"] >= 1` y, tras la tara, `GET /estado` devuelve `dispositivo.ultimo_vacio == {"vacio_crudo": datos["vacio_crudo"], "lecturas": datos["lecturas"]}`; test nuevo: con `conn.tara_con_vacio = False`, `POST /dispositivo/tarar` → 502 con `error.codigo == "dispositivo_rechazo"`. El objeto `prueba` de `POST /pruebas` sigue con `calibracion == "SIMULADO"`.
+  - `test_ws_dispositivo.py`: la presentación de prueba (dict) ya **no** incluye `calibracion`; `dispositivo["calibracion"] == "SIMULADO"` pasa a `"calibracion" not in dispositivo`; test nuevo: una presentación **con** un campo extra `"calibracion": "X"` se acepta y el estado la muestra conectada sin `calibracion` (los campos desconocidos se ignoran).
+- **Hecho cuando:** `pytest tests/test_api_pruebas.py tests/test_ws_dispositivo.py --collect-only -q` colecta sin errores y `ruff check tests` sin errores (algunos tests fallan hasta T39).
+
+## T39 — Implementar calibración asignada y tarar con vacío en el servicio  `[ ]`
+- **Cubre:** RF-05, RF-06, RF-14, RF-15, RF-26, RF-27, RF-35
+- **Depende de:** T35, T36, T37, T38
+- **Archivos:** `backend/app/domain/prueba.py` (modificar), `backend/app/acquisition/servicio.py` (modificar)
+- **Qué hacer** (plan §7.3, §7.5, §7.6; cambios mínimos, sin reformatear):
+  - `prueba.py`: añadir tras los imports `CALIBRACION_SIMULADA = "SIMULADO"`, `CALIBRACION_AUSENTE = "sin_calibracion"` y `def calibracion_para(origen: str) -> str` (devuelve `CALIBRACION_SIMULADA` si `origen == "simulado"`, si no `CALIBRACION_AUSENTE`; docstring: "la 003 la sustituirá por la calibración vigente"). `SeguimientoPrueba` no cambia.
+  - `servicio.py`: importar `calibracion_para`; añadir `LECTURAS_TARA = 30` con comentario ("lecturas del vacío que pide el backend; a 10 SPS ≈ 3 s, dentro de los 5 s de RNF-04"); atributo `self._ultimo_vacio: dict | None = None` en `__init__`;
+    `_enviar_comando(self, tipo, timeout, prueba_id=None, lecturas=None)` pasa `lecturas` a `comando(tipo, id_cmd, prueba_id, lecturas)`;
+    en `iniciar`: `calibracion = calibracion_para(info.origen)` y usarla en `self._repo.crear(...)` y en `SeguimientoPrueba(calibracion=calibracion, ...)` (en vez de `info.calibracion`);
+    en `estado()`: eliminar la clave `"calibracion"` de `dispositivo` y añadir `"ultimo_vacio": self._ultimo_vacio` tras `"ultima_tara"`;
+    en `tarar`: llamar `_enviar_comando("tarar", TIMEOUT_TARA_S, lecturas=LECTURAS_TARA)`; `respuesta is None` → 504 (igual); si `respuesta.resultado != "terminado"` **o** `respuesta.vacio_crudo is None` **o** `respuesta.lecturas is None` → `ErrorDominio("dispositivo_rechazo", "El dispositivo rechazó la tara o no devolvió un vacío válido", 502)`; si es válida: `self._ultima_tara = self._ahora()`, `self._ultimo_vacio = {"vacio_crudo": dict(respuesta.vacio_crudo), "lecturas": respuesta.lecturas}` y devolver `{"resultado": "terminado", "ultima_tara": iso, "vacio_crudo": dict(respuesta.vacio_crudo), "lecturas": respuesta.lecturas}`. Actualizar el docstring de `tarar`.
+  - Comprobar que no se necesitan más cambios: `grep -rn "info.calibracion\|p.calibracion\|celdas_kg" backend/app` no debe dar resultados; `app/ws/dispositivo.py`, `app/api/pruebas.py` y `app/infra/pruebas_repo.py` no se modifican.
+- **Hecho cuando:** `cd backend && .venv/Scripts/python.exe -m pytest -q` pasa **completo** y `ruff check app tests` sin errores; el `grep` anterior sin resultados.
+
+## T40 — Simulador: crudos de 24 bits, tara con vacío, presentación sin calibración  `[ ]` `[P]`
+- **Cubre:** RF-02, RF-04, RF-06, RF-18, RF-29, RF-30, RF-31, RNF-13
+- **Depende de:** T32
+- **Archivos:** `scripts/simulador_esp32.py` (modificar)
+- **Qué hacer** (plan §7.7; mantener la API pública de `Simulador` y los modos):
+  1. Docstring del módulo: la señal sigue siendo SIMULADA; explicar que se genera en kg SIMULADOS (`10 + 0.5·sin(2π·0.3·t + fase_i)`) y se transforma en cuentas SIMULADAS `round(CERO_SIM[Ci] + SENS_SIM[Ci]·kg)`; que los ceros y sensibilidades (con signos distintos) son **inventados y no representan la plataforma ni una calibración**; que viaja `celdas_crudo` y no hay calibración.
+  2. Constantes: eliminar `CALIBRACION`; `FIRMWARE = "simulador-0.2"`; `CERO_SIM = {"C1": 120000, "C2": -85000, "C3": 40000, "C4": -15000}`; `SENS_SIM = {"C1": 21000, "C2": -19500, "C3": 22500, "C4": -20500}`; `VACIO_SIM = {"C1": 120000.4, "C2": -84999.6, "C3": 40000.2, "C4": -15000.1}`; `LECTURAS_TARA_DEFECTO = 30`; `FALLOS_MUESTRA = ("sin_celdas", "celda_abc", "celda_nan", "tres_celdas", "celda_decimal", "celda_fuera_rango")`.
+  3. `_presentacion()`: sin la clave `calibracion`.
+  4. `_muestra()`: clave `celdas_crudo` con `self._celdas_crudo(t_ms / 1000.0)`; renombrar `_celdas_kg` → `_celdas_crudo` (`@staticmethod`, devuelve `dict[str, int]`): calcula los kg SIMULADOS con la misma fórmula que hoy y devuelve `int(round(CERO_SIM[c] + SENS_SIM[c] * kg))` por celda.
+  5. `_muestra_invalida()`: trabajar sobre `celdas_crudo`; `sin_celdas` borra `celdas_crudo`; `celda_abc` pone `"abc"` en `C1`; `celda_nan` pone `float("nan")`; `tres_celdas` borra `C4`; **nuevos:** `celda_decimal` pone `1.5` en `C1`; `celda_fuera_rango` pone `8388608` en `C1`.
+  6. `_procesar_comando`, rama `tarar`: tras `RETARDO_TARA_S` responde `terminado` con `vacio_crudo = dict(VACIO_SIM)` y `lecturas` = `comando["lecturas"]` si es `int` (no `bool`) ≥ 1, si no `LECTURAS_TARA_DEFECTO`. Para ello `_responder(ws, comando, resultado, motivo=None, extra=None)` acepta un dict `extra` que se mezcla en la respuesta. Los demás comandos y modos no cambian.
+- **Hecho cuando:** `python -m py_compile scripts/simulador_esp32.py` y `ruff check --config backend/pyproject.toml scripts/simulador_esp32.py` sin errores; `python -c "import sys; sys.path.insert(0,'scripts'); import simulador_esp32 as s; c=s.Simulador._celdas_crudo(0.0); assert c=={'C1':330000,'C2':-289750,'C3':265000,'C4':-209750}, c; assert all(type(v) is int and -8388608<=v<=8388607 for v in c.values())"` no falla; `grep -n "\"calibracion\"" scripts/simulador_esp32.py` sin resultados; `grep -n "celdas_kg" scripts/simulador_esp32.py` solo en el docstring.
+
+## T41 — Verificación flujo A: F07, F09, F16, F35 enmendadas  `[ ]`
+- **Cubre:** RF-02, RF-05, RF-06, RF-14, RF-15, RF-26, RF-29, RF-35
+- **Depende de:** T39, T40
+- **Archivos:** `scripts/verificacion/grupo_flujo_a.py` (modificar)
+- **Qué hacer** (plan §7.9; cambios mínimos sobre las funciones existentes):
+  - Docstring de cabecera: "calibración `SIMULADO`" → "calibración `SIMULADO` asignada por el backend".
+  - **F07** (`_f07`, línea ≈196): la condición `disp.get("calibracion") == "SIMULADO"` pasa a `"calibracion" not in disp and "ultimo_vacio" in disp`; el detalle imprime `calibracion en el estado: no/sí` y `firmware`. Descripción de la fila: "Presentación: /estado muestra firmware (simulador*), origen simulado, sin calibración en el dispositivo y con ultimo_vacio".
+  - **F09** (`_f09`): sin cambios de lógica (PG sigue exigiendo `calibracion == "SIMULADO"`, ahora asignada por el backend); ajustar la descripción a "… registro en PG con calibracion SIMULADO asignada por el backend …".
+  - **F16** (`_f16`, ≈392–404): tras `POST /dispositivo/tarar` exigir `codigo == 200`, `cuerpo["resultado"] == "terminado"`, `cuerpo["vacio_crudo"]` con exactamente las claves `C1..C4` y valores `int`/`float` finitos, `cuerpo["lecturas"]` entero ≥ 1; en `/estado`, `dispositivo.ultimo_vacio == {"vacio_crudo": cuerpo["vacio_crudo"], "lecturas": cuerpo["lecturas"]}` y `ultima_tara` no nulo; el comando `tarar` en `sim.comandos` tiene `lecturas` entero ≥ 1. Detalle: "vacío C1..C4: sí/no; lecturas: n". Descripción: "Tarar sin prueba: 200 terminado con vacío crudo y lecturas, ultimo_vacio en /estado, comando con lecturas".
+  - **F35** (`_f35`): además de lo actual, comprobar que cada comando `tarar` de `sim.comandos` incluye `lecturas` (entero ≥ 1).
+  No cambiar ninguna otra fila ni el orden de registro.
+- **Hecho cuando:** `python -m py_compile scripts/verificacion/grupo_flujo_a.py` y `ruff check --config backend/pyproject.toml scripts` sin errores; `grep -n "calibracion" scripts/verificacion/grupo_flujo_a.py` solo muestra la columna de PG de F09, la comprobación negativa de F07 y textos de descripción; `grep -c "comprobar(" scripts/verificacion/grupo_flujo_a.py` sigue ≥ 17.
+
+## T42 — Verificación flujo B: F34 enmendada y filas nuevas F38 y F39  `[ ]`
+- **Cubre:** RF-06, RF-15, RF-18, RF-35, RNF-07
+- **Depende de:** T39, T40
+- **Archivos:** `scripts/verificacion/grupo_flujo_b.py` (modificar)
+- **Qué hacer** (plan §7.9). Mismo estilo que `_f34` (cliente directo `websockets.asyncio.client.connect(ws_url())`, `json`, `http_a`, `estado_a`, `conectado_a`; importar de `.nucleo` lo que falte):
+  - **F34:** quitar `"calibracion": "SIMULADO"` del dict `presentacion` (≈ línea 239). Nada más.
+  - Helpers: `_presentar(ws)` envía `{"tipo":"presentacion","contrato":"1.0","firmware":"simulador-verif","origen":"simulado"}` y espera (≤ 3 s) a que `/estado` muestre el dispositivo conectado; `_responder(ws, cmd, resultado, **extra)` envía `{"tipo":"respuesta","id":cmd["id"],"resultado":resultado, **extra}`.
+  - **F38** — "Muestras con decimal, fuera de rango o bool inválidas; negativas y extremos válidos" (RF-18, RF-35): con un cliente directo: presentar; lanzar `tarea = asyncio.create_task(http_a("POST","/pruebas",{"condicion":1,"duracion_s":30}))`; recibir con `asyncio.wait_for(ws.recv(), 3)` el comando `iniciar` y responder `aceptado`; esperar la tarea (201 y `prueba.id`); enviar, con `origen:"simulado"`, el `prueba_id` recibido y `t_ms` 0: `seq 0` válida `{"C1":-8388608,"C2":8388607,"C3":0,"C4":-1}`; cinco inválidas (cualquier `seq`) con `C1` = `1.5`, `8388608`, `-8388609`, `True` (bool de Python), `1.0` (float) y el resto de celdas enteras; y `seq 1` válida `{"C1":-1000,"C2":2000,"C3":-3000,"C4":4000}`. Esperar 0.5 s y comprobar en `/estado.prueba_activa.contadores`: `validas == 2`, `invalidas == 5`, `perdidas == 0`, `recibidas == 7`. Después `POST /pruebas/{id}/detener` en una tarea mientras se recibe `detener` y se responde `aceptado`; comprobar 200 `detenida` y conexión aún abierta (`ws.state.name == "OPEN"`). `finally`: si la prueba sigue activa, intentar detenerla (el registro lo borra el orquestador por ser simulado). Detalle: contadores obtenidos vs esperados.
+  - **F39** — "tarar: `terminado` sin vacío válido se rechaza; con vacío válido se acepta" (RF-06, RF-15, RF-35): cliente directo; presentar; guardar `ultimo_antes = (await estado_a())["dispositivo"]["ultimo_vacio"]`; tres rondas, cada una con `tarea = asyncio.create_task(http_a("POST","/dispositivo/tarar"))`, `cmd = json.loads(await asyncio.wait_for(ws.recv(), 3))` (comprobar `cmd["tipo"]=="tarar"` y `lecturas` entero ≥ 1) y una respuesta distinta: (1) `terminado` sin campos extra → HTTP 502 y `error.codigo == "dispositivo_rechazo"`; (2) `terminado` con `vacio_crudo` de **3** celdas y `lecturas` 30 → 502; (3) `terminado` con `vacio_crudo = {"C1":100.5,"C2":-200.5,"C3":300.5,"C4":-400.5}` y `lecturas` 7 → 200 con ese vacío y `lecturas == 7`. Tras (1) y (2) comprobar que `ultimo_vacio` sigue siendo `ultimo_antes`; tras (3) que `/estado.dispositivo.ultimo_vacio == {"vacio_crudo": {...}, "lecturas": 7}`. Sin prueba activa en todo el escenario.
+  - Registrar las dos filas **al final** de `ejecutar(tabla)` con `comprobar(tabla, "F38", "...", "RF-18, RF-35", ...)` y `comprobar(tabla, "F39", "...", "RF-06, RF-15, RF-35", ...)`, con el mismo mecanismo que las demás filas del archivo. Actualizar el docstring del módulo con "F38, F39".
+- **Hecho cuando:** `python -m py_compile scripts/verificacion/grupo_flujo_b.py` y `ruff check --config backend/pyproject.toml scripts` sin errores; `grep -c "comprobar(" scripts/verificacion/grupo_flujo_b.py` ≥ 10; `grep -n "calibracion" scripts/verificacion/grupo_flujo_b.py` sin resultados.
+
+## T43 — README: crudos, simulador y filas nuevas  `[ ]`
+- **Cubre:** RF-30, RF-38
+- **Depende de:** T40, T41, T42
+- **Archivos:** `README.md` (modificar solo las secciones del simulador y de la verificación)
+- **Qué hacer:** en "Simulador del ESP32" (línea ≈97) sustituir la descripción de la señal y "calibración `SIMULADO`": la señal se genera en kg SIMULADOS (10 kg ± 0,5 kg con fases distintas) y se transforma en **cuentas crudas SIMULADAS** con un cero y una sensibilidad por celda inventados (con signos distintos), que no son los de la plataforma; sus mensajes llevan `origen: "simulado"` y **no** llevan calibración (el backend asigna `SIMULADO` al registro); `tarar` devuelve un vacío SIMULADO. Si el README tiene la tabla de modos, añadir en `invalidas` los 2 tipos nuevos (decimal, fuera de rango). En "Verificación automática": ahora I01..I12 y F01..F39; describir F38 (muestras con decimal/fuera de rango/bool inválidas; negativas y extremos válidos) y F39 (tarar sin vacío válido → 502). Añadir una frase: "El contrato ESP32↔backend v1.0 usa lecturas crudas de 24 bits (D-009); la conversión a kg es de la spec 003". No tocar el resto.
+- **Hecho cuando:** `grep -c "F39\|crudas\|crudos" README.md` ≥ 3 y el README ya no dice que los mensajes del simulador llevan calibración `SIMULADO`.
+
+## T44 — Verificación E2E de la enmienda (agente principal + persona)  `[ ]`
+- **Cubre:** RF-01..RF-38 afectados (ver matriz), RNF-01..RNF-13
+- **Depende de:** T32–T43
+- **Archivos:** ninguno (el resultado se anota en `docs/contexto/estado.md`)
+- **Qué hacer / criterios** (la ejecuta el agente principal; usa el comando ya autorizado en T31):
+  1. `cd backend && .venv/Scripts/python.exe -m pytest -q` y `ruff check app tests`; `ruff check --config backend/pyproject.toml scripts`; `python -m py_compile` de `scripts/simulador_esp32.py`, `scripts/verificar_entorno.py` y `scripts/verificacion/*.py`.
+  2. `git diff --stat backend/migrations` vacío (no hay migración nueva) y `git status` sin cambios en `firmware/`, `frontend/`, `.env*`.
+  3. `docker compose up -d --build` (la imagen cambia por el código del backend) y `docker compose ps` con `migraciones` terminada (exit 0) y `backend` arriba.
+  4. `python scripts/verificar_entorno.py`: PASA si el código de salida es 0 y todas las filas (I01..I12, F01..F39 y T; 51 filas = las 49 anteriores + F38 y F39) son PASA. En un fallo: corregir la causa en la tarea correspondiente y repetir.
+  5. Decisión pendiente de la persona antes de cerrar: valor de `LECTURAS_TARA` (plan §7.11; propuesto 30). Si cambia, ajustar la constante en `servicio.py`, el valor esperado en `test_servicio_pruebas.py` (T37) y los ejemplos de los contratos, y repetir 1 y 4.
+  6. Manuales (persona): ninguno nuevo; siguen los de T31. Anotar en `docs/contexto/estado.md` el resultado (n.º de filas) y la fecha.
+- **Hecho cuando:** `verificar_entorno.py` devuelve 0 con las 51 filas en PASA, `pytest` completo pasa y la persona confirma; se anota en `docs/contexto/estado.md`.
+
+## Matriz de requisitos afectados por la enmienda → tareas
+| Requisito | Qué cambia | Tareas |
+|---|---|---|
+| RF-01 | contrato con crudos y vacío, ejemplos SIMULADOS | T32 |
+| RF-02 | presentación sin `calibracion` | T32, T34, T35, T36, T38, T39, T40, T41 (F07), T42 (F34) |
+| RF-04 | muestra con `celdas_crudo` enteros de 24 bits | T32, T34, T35, T40 |
+| RF-05 | comando `tarar` con `lecturas` | T32, T34, T35, T37, T39, T41 (F35) |
+| RF-06 | respuesta `terminado` con `vacio_crudo` y `lecturas`; sin ellos = rechazo | T32, T34, T35, T37, T39, T40, T41 (F16), T42 (F39) |
+| RF-14 | estado: `ultimo_vacio`, sin `calibracion` | T33, T36, T38, T39, T41 (F07, F16) |
+| RF-15 | tarar devuelve y registra el vacío | T33, T37, T38, T39, T41 (F16), T42 (F39) |
+| RF-16 | contrato REST v1.1 ajustado | T33 |
+| RF-18 | enteros y rango de 24 bits (`bool`, `1.0` rechazados) | T32, T34, T35, T40, T42 (F38; F20 con los dos tipos nuevos) |
+| RF-26 | `calibracion` asignada por el backend | T36, T37, T39, T41 (F09) |
+| RF-28 | sin migración nueva (comprobado) | T39, T44 (`git diff` de `migrations`) |
+| RF-29 | simulador cumple el contrato enmendado | T40, T41 |
+| RF-30 | señal en cuentas SIMULADAS con cero y sensibilidad por celda | T40, T43 |
+| RF-31 | modo `invalidas` con decimal y fuera de rango | T40 |
+| RF-35 | filas F07, F09, F16, F35 enmendadas y nuevas F38, F39 | T41, T42, T44 |
+| RF-33, RF-38 | verificación y documentación al día | T43, T44 |
+| RNF-07 | F34 sin `calibracion`; sin secretos | T42 |
+| RNF-11 | tests de dominio nuevos | T34, T36, T37, T38 |
+| RNF-13 | crudos enteros de 24 bits | T32, T34, T35, T40 |
+| Sin cambios (comprobados por T44) | RF-03, RF-07..RF-13, RF-17, RF-19..RF-25, RF-27, RF-32, RF-34, RF-36, RF-37, RNF-01..RNF-06, RNF-08..RNF-10, RNF-12 | T44 |
