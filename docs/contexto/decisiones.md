@@ -11,6 +11,26 @@ Formato:
 
 ---
 
+## D-010 — Decisiones técnicas del plan de la spec 003 (calibracion-malla)  (2026-12-13 · Aceptada)
+**Contexto:** plan de la 003 (`specs/003-calibracion-malla/plan.md`), aprobado por la persona.
+**Decisión:**
+1. Modelo `polinomio_posicion_v1` (mínimos cuadrados, numpy): sensibilidad por celda (estática de placa rígida),
+   corrección polinómica de grado 2 del peso según la posición estimada y corrección afín del COP. Línea base de
+   comparación: factor por celda (`modelo_por_celda`), que no basta (RF-18).
+2. Kg equivalentes antes del ajuste: sensibilidad aproximada por celda (cuentas/kg, con signo) dada al crear la
+   calibración y guardada en su ficha; solo para las reglas de captura y la detección de celda sin respuesta.
+3. Celda sin respuesta: < 1.0 kg equivalente en las 9 posiciones. Mínimo 32 lecturas por captura. Códigos 409:
+   `sin_calibracion_vigente`, `calibracion_en_duda`, `validacion_rapida_requerida`, `cero_desactualizado`,
+   `procedimiento_en_curso`. Validación rápida: centro + diagonal C2–C4.
+4. Ids de calibraciones y validaciones los da PostgreSQL; los UUID de cada captura interna los genera el backend
+   (desviación menor de la spec §6, aceptada).
+5. Etiqueta de calibración en la prueba: `cal-<versión>`; sin endpoint para hacer vigente a mano (RF-24 automático).
+6. **Umbral de COP en validación: 8 mm** (la spec proponía 5 mm; igual a la tolerancia de colocación ±5 mm, riesgo R2).
+   Peso: 2 % en validación y con la persona, sin cambios.
+7. Migraciones nuevas `0002` y `0003`; `0001` intacta; REST v1.1 → v1.2 aditivo; verificación E2E ampliada (C01–C15).
+**Consecuencias:** si la primera calibración real no cumple los umbrales, se revisa el modelo en una spec nueva; los crudos
+quedan guardados para recalcular (RF-27).
+
 ## D-009 — Lecturas crudas del HX711 en el contrato ESP32↔backend (enmienda de la 002 por la 003)  (2026-12-12 · Aceptada)
 **Contexto:** la spec 003 (calibración por software con malla de 9 posiciones) necesita corregir la pérdida de carga
 dependiente de la posición, que un factor por celda en el firmware no corrige, y conservar los datos sin modificar

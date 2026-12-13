@@ -3,10 +3,10 @@
 > Hilo de trabajo. Lo actualizan las skills `/spec`, `/planificar` e `/implementar`.
 > Al iniciar sesión, usar `/contexto`.
 
-- **Última actualización:** 2026-12-12
+- **Última actualización:** 2026-12-13
 - **Feature activa:** 003 calibracion-malla
-- **Fase:** spec aprobada
-- **Siguiente paso:** `/planificar 003`. Verificación E2E: `python scripts/verificar_entorno.py`.
+- **Fase:** plan aprobado (T01–T35, D-010; umbral COP 8 mm)
+- **Siguiente paso:** `/implementar 003`. Verificación E2E: `python scripts/verificar_entorno.py`.
 - **Entorno:** levantado con `docker compose up -d --build` (2026-12-12). Disco C muy justo (~6 GB libres antes del build).
 - **Hoja de ruta:** 001 infra-base → 002 adquisicion-control (+ simulador, + enmienda D-009 de lecturas crudas) → 003 calibracion-malla → calculo-cop → plotter-cop → persistencia-series (MongoDB) → firmware-wifi-ws → **login-roles** → **proxy-https** (HTTPS/WSS + modo producción del frontend) → **despliegue-servidor** (servidor propio con `docker compose`, IP pública o dominio y certificado para HTTPS/WSS). Los números se asignan al abrir cada `/spec` (ya existe `specs/003-calibracion-malla/`, creada por la persona).
 - **Despliegue (acordado 2026-12-12):** servidor propio con el mismo `docker compose` (como prevé la constitución II/VIII); se descartó AWS. Desarrollo y pruebas siguen en local.
