@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
+from app.analysis.conversion import Modelo
 from app.domain.errores import ErrorDominio
 from app.domain.mensajes_dispositivo import (
     Presentacion,
@@ -25,6 +26,13 @@ from app.domain.mensajes_dispositivo import (
     decodificar,
     parsear_respuesta,
     validar_muestra,
+)
+from app.domain.mensajes_stream import (
+    ConversionPrueba,
+    mensaje_dispositivo,
+    mensaje_estado,
+    mensaje_prueba_iniciada,
+    mensaje_prueba_terminada,
 )
 from app.domain.prueba import EstadoPrueba, SeguimientoPrueba, calibracion_para
 
@@ -102,6 +110,12 @@ class RepoPruebas(Protocol):
         ...
 
 
+class Publicador(Protocol):
+    """Destino de los mensajes del stream (spec 005). `publicar` es síncrono y no espera."""
+
+    def publicar(self, mensaje: dict) -> None: ...
+
+
 class ContextoCalibracion(Protocol):
     """Lo que `ServicioPruebas` necesita de las calibraciones (plan 003 §3.4). Síncrono."""
 
@@ -125,6 +139,7 @@ class ServicioPruebas:
         reloj=time.monotonic,
         ahora=lambda: datetime.now(UTC),
         contexto: ContextoCalibracion | None = None,
+        publicador: Publicador | None = None,
     ):
         # `contexto` None = comportamiento de la 002 (sin calibración asociada ni ceros)
         self._repo = repo
@@ -149,6 +164,14 @@ class ServicioPruebas:
         self._captura: SeguimientoPrueba | None = None
         self._captura_muestras: list[dict[str, int]] = []
         self._captura_t_ms: list[int] = []
+        # Stream (spec 005): publicador opcional y conversión de la prueba en curso
+        self._publicador = publicador
+        self._conversion: ConversionPrueba | None = None
+        self._anuncio: dict | None = None
+        self._anunciada = False
+        self._retenidas: list[dict] = []
+        self._errores_conversion = 0
+        self._ult_errores = 0
 
     # ----- Dispositivo -----
 
@@ -161,6 +184,7 @@ class ServicioPruebas:
         self._dispositivo = conn
         self._info = p
         self._conectado_desde = self._ahora()
+        self._publicar(mensaje_dispositivo(True, p.origen, p.firmware))
         return None
 
     async def dispositivo_desconectado(self, conn: ConexionDispositivo) -> None:
@@ -178,6 +202,7 @@ class ServicioPruebas:
         self._captura = None
         if self._activa is not None:
             await self._finalizar(self._activa, EstadoPrueba.INTERRUMPIDA, enviar_detener=False)
+        self._publicar(mensaje_dispositivo(False, None, None))
         if self._procedimiento is not None:
             try:
                 await self._procedimiento.interrumpir("dispositivo_desconectado")
@@ -237,7 +262,37 @@ class ServicioPruebas:
         if isinstance(muestra, str):
             self._activa.registrar_invalida()
             return
-        self._activa.registrar_valida(muestra.seq, self._reloj())
+        if self._activa.registrar_valida(muestra.seq, self._reloj()) == "valida":
+            self._publicar_muestra(muestra)
+
+    def _publicar_muestra(self, muestra) -> None:
+        """Convierte una muestra válida y la publica, o la retiene hasta el anuncio. Sin `await`."""
+        if self._publicador is None or self._conversion is None:
+            return
+        try:
+            msg = self._conversion.muestra(muestra.seq, muestra.t_ms, muestra.celdas_crudo)
+        except Exception:  # noqa: BLE001 - un fallo de conversión no descuenta la muestra
+            self._errores_conversion += 1
+            return
+        if self._anunciada:
+            self._publicar(msg)
+        else:
+            self._retenidas.append(msg)
+
+    def _publicar(self, mensaje: dict) -> None:
+        """Entrega un mensaje al publicador; un fallo se cuenta y no afecta a la adquisición."""
+        if self._publicador is None:
+            return
+        try:
+            self._publicador.publicar(mensaje)
+        except Exception:  # noqa: BLE001 - un publicador roto no para la adquisición
+            self._errores_conversion += 1
+
+    def _limpiar_conversion(self) -> None:
+        self._conversion = None
+        self._anuncio = None
+        self._anunciada = False
+        self._retenidas = []
 
     def _procesar_muestra_captura(self, msg: dict) -> None:
         """Muestra de una captura: solo se guardan las válidas. Sin `await` (RNF-01)."""
@@ -289,6 +344,25 @@ class ServicioPruebas:
         if nuevas <= 0:
             return None
         return f"Descartadas sin prueba activa: {nuevas} en el último intervalo"
+
+    def mensaje_estado(self) -> dict:
+        """Primer mensaje `estado` de un cliente nuevo del stream (spec 005, RF-09)."""
+        conectado = self._dispositivo is not None
+        info = self._info
+        dispositivo = {
+            "conectado": conectado,
+            "origen": info.origen if conectado else None,
+            "firmware": info.firmware if conectado else None,
+        }
+        return mensaje_estado(dispositivo, self._anuncio if self._anunciada else None)
+
+    def resumen_publicacion(self) -> str | None:
+        """Aviso agregado de errores de conversión o publicación desde la última llamada."""
+        nuevos = self._errores_conversion - self._ult_errores
+        self._ult_errores = self._errores_conversion
+        if nuevos <= 0:
+            return None
+        return f"Errores de conversión/publicación del stream: {nuevos} en el último intervalo"
 
     # ----- Control de la prueba -----
 
@@ -361,11 +435,20 @@ class ServicioPruebas:
             self._validar_contexto_real(ctx, vigente, cero)
         elif vigente is None or cero is None:
             return {}
+        modelo = None
+        if vigente.get("modelo"):
+            modelo = Modelo.desde_dict(vigente["modelo"])
+        else:
+            logger.warning(
+                "La calibración vigente no trae modelo: la prueba se convierte sin calibración"
+            )
         return {
             "calibracion": f"cal-{vigente['version']}",
             "calibracion_id": vigente["id"],
             "cero_id": cero["id"],
             "cero_usado": "anterior",
+            "modelo": modelo,
+            "cero_valores": dict(cero["valores"]),
         }
 
     def _validar_contexto_real(self, ctx: dict, vigente, cero) -> None:
@@ -475,11 +558,23 @@ class ServicioPruebas:
                 cero_id=asociacion.get("cero_id"),
                 cero_usado=asociacion.get("cero_usado"),
             )
+            # Conversión del stream: se fija antes de activar la prueba (spec 005, RF-01 a RF-07)
+            if self._publicador is not None:
+                self._conversion = ConversionPrueba(
+                    prueba_id,
+                    info.origen,
+                    asociacion.get("modelo"),
+                    asociacion.get("cero_valores"),
+                    (self._ultimo_vacio or {}).get("vacio_crudo"),
+                )
+                self._anunciada = False
+                self._retenidas = []
             # La prueba se registra en memoria antes de enviar `iniciar`
             self._activa = prueba
             respuesta = await self._enviar_comando("iniciar", TIMEOUT_INICIAR_S, prueba_id)
             if respuesta is None or respuesta.resultado != "aceptado":
                 self._activa = None
+                self._limpiar_conversion()
                 await self._cerrar_en_repo(prueba, EstadoPrueba.FALLIDA.value, self._ahora())
                 if respuesta is None:
                     raise ErrorDominio(
@@ -492,6 +587,16 @@ class ServicioPruebas:
                     "dispositivo_rechazo", "El dispositivo rechazó el inicio de la prueba", 502, prueba_id
                 )
 
+            if self._conversion is not None:
+                # Anuncio: primero `prueba_iniciada`, luego las muestras que llegaron antes
+                self._anuncio = mensaje_prueba_iniciada(
+                    prueba.a_dict(EstadoPrueba.ACTIVA, None), self._conversion.tipo
+                )
+                self._anunciada = True
+                self._publicar(self._anuncio)
+                for retenida in self._retenidas:
+                    self._publicar(retenida)
+                self._retenidas = []
             self._tarea = asyncio.create_task(self._temporizador(prueba))
             return {"prueba": prueba.a_dict(EstadoPrueba.ACTIVA, None)}
         finally:
@@ -520,6 +625,9 @@ class ServicioPruebas:
         self._activa = None
         if fin is None:
             fin = self._ahora()
+        if self._anunciada:
+            self._publicar(mensaje_prueba_terminada(prueba.a_dict(estado, fin)))
+        self._limpiar_conversion()
 
         tarea = self._tarea
         self._tarea = None

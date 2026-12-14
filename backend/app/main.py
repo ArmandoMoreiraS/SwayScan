@@ -15,6 +15,7 @@ from app.domain.errores import ErrorDominio
 from app.infra.calibraciones_repo import RepoCalibracionesPostgres
 from app.infra.pruebas_repo import RepoPostgres
 from app.ws import dispositivo, stream
+from app.ws.difusor import Difusor
 
 logger = logging.getLogger("swayscan")
 
@@ -24,13 +25,18 @@ INTERVALO_DESCARTES_S = 10.0
 INTERVALO_REINTENTO_S = 10.0
 
 
-async def _avisar_descartes(servicio: ServicioPruebas) -> None:
-    """Registra cada `INTERVALO_DESCARTES_S` los descartes sin prueba acumulados (agregados)."""
+async def _avisar_descartes(servicio: ServicioPruebas, difusor: Difusor) -> None:
+    """Registra cada `INTERVALO_DESCARTES_S` los descartes y errores del stream (agregados)."""
     while True:
         await asyncio.sleep(INTERVALO_DESCARTES_S)
-        aviso = servicio.resumen_descartes()
-        if aviso:
-            logger.warning(aviso)
+        avisos = (
+            servicio.resumen_descartes(),
+            servicio.resumen_publicacion(),
+            difusor.resumen_descartes(),
+        )
+        for aviso in avisos:
+            if aviso:
+                logger.warning(aviso)
 
 
 async def _reintentar_pendientes(calibraciones: ServicioCalibracion) -> None:
@@ -49,7 +55,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     if not hasattr(app.state, "servicio"):
         # El servicio de pruebas recibe siempre el contexto de calibración (cero y vigente)
         repo_calibracion = RepoCalibracionesPostgres(settings)
-        app.state.servicio = ServicioPruebas(RepoPostgres(settings), contexto=repo_calibracion)
+        app.state.difusor = Difusor()
+        app.state.servicio = ServicioPruebas(
+            RepoPostgres(settings), contexto=repo_calibracion, publicador=app.state.difusor
+        )
         app.state.calibraciones = ServicioCalibracion(app.state.servicio, repo_calibracion)
     servicio = app.state.servicio
     calibraciones_servicio = app.state.calibraciones
@@ -65,7 +74,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # El arranque no espera a PostgreSQL: las pruebas huérfanas se cierran en segundo plano
     tareas = [
         asyncio.create_task(servicio.arrancar()),
-        asyncio.create_task(_avisar_descartes(servicio)),
+        asyncio.create_task(_avisar_descartes(servicio, app.state.difusor)),
         asyncio.create_task(calibraciones_servicio.arrancar()),
         asyncio.create_task(_reintentar_pendientes(calibraciones_servicio)),
     ]

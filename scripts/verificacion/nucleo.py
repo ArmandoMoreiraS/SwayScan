@@ -82,18 +82,25 @@ class Tabla:
 
     def __init__(self):
         self.filas: list[tuple[str, str, str, bool, str]] = []
+        # Índices de las filas omitidas (spec 004, T17): se imprimen como OMITIDA y cuentan como ok.
+        self.omitidas: set[int] = set()
 
     def registrar(self, id, descripcion, requisitos, ok, detalle=""):
         """Añade una fila. `ok` indica si la comprobación pasa."""
         self.filas.append((str(id), str(descripcion), str(requisitos), bool(ok), str(detalle)))
 
+    def omitir(self, id, descripcion, requisitos, motivo):
+        """Añade una fila OMITIDA (no ejecutada por una causa conocida); no hace fallar `todo_ok`."""
+        self.registrar(id, descripcion, requisitos, True, f"OMITIDA: {motivo}")
+        self.omitidas.add(len(self.filas) - 1)
+
     def imprimir(self) -> None:
         """Imprime la tabla. Oculta antes cualquier valor secreto presente en el texto."""
         valores = secretos()
-        filas = [
-            tuple(_ocultar(celda, valores) for celda in (i, d, r, "PASA" if ok else "FALLA", det))
-            for i, d, r, ok, det in self.filas
-        ]
+        filas = []
+        for n, (i, d, r, ok, det) in enumerate(self.filas):
+            estado = "OMITIDA" if n in self.omitidas else ("PASA" if ok else "FALLA")
+            filas.append(tuple(_ocultar(celda, valores) for celda in (i, d, r, estado, det)))
         anchos = [max(len(celda[k]) for celda in [self.CABECERA, *filas]) for k in range(5)]
 
         def linea(celdas) -> str:

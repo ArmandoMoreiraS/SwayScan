@@ -14,6 +14,7 @@ import pytest
 from falsos import ConexionFalsa, RepoCalibracionesMemoria, RepoMemoria, presentacion
 
 from app.acquisition.servicio import ServicioPruebas
+from app.analysis.conversion import Modelo
 from app.domain.errores import ErrorDominio
 
 AHORA = datetime(2026, 12, 13, 10, 0, tzinfo=UTC)
@@ -478,3 +479,37 @@ def test_vacio_posterior_con_procedimiento_en_curso_falla_409():
         assert info.value.status == 409
 
     asyncio.run(escenario())
+
+
+# ----- T06: el contexto entrega el modelo de la calibración vigente (RF-02) -----
+
+MODELO_SIMULADO = Modelo(
+    tipo="polinomio_posicion_v1",
+    sensibilidad={"C1": 21000.0, "C2": -19500.0, "C3": 22500.0, "C4": -20500.0},
+    coef_peso=(0.25, 0.0, 0.0, 0.0, 0.0, 0.0),
+    coef_x=(0.0, 1.0, 0.0),
+    coef_y=(0.0, 0.0, 1.0),
+)
+
+
+def _sembrar_vigente_con_ficha(repo_cal: RepoCalibracionesMemoria, origen: str, ficha: dict):
+    """Calibración aceptada y vigente con la ficha dada (SIMULADA). Devuelve su id."""
+    id_cal, _, _ = repo_cal.crear_calibracion(origen, "fw-SIMULADO", {})
+    repo_cal.guardar_calibracion(id_cal, "aceptada", None, ficha, [])
+    return id_cal
+
+
+def test_contexto_entrega_el_modelo_de_la_ficha_vigente():
+    repo_cal = RepoCalibracionesMemoria(ahora=Reloj(AHORA))
+    _sembrar_vigente_con_ficha(
+        repo_cal, "simulado", {"modelo": {"tipo": "polinomio_posicion_v1", "parametros": MODELO_SIMULADO.a_dict()}}
+    )
+
+    assert repo_cal.contexto("simulado")["vigente"]["modelo"] == MODELO_SIMULADO.a_dict()
+
+
+def test_contexto_sin_modelo_en_la_ficha_entrega_none():
+    repo_cal = RepoCalibracionesMemoria(ahora=Reloj(AHORA))
+    _sembrar_vigente_con_ficha(repo_cal, "simulado", {})
+
+    assert repo_cal.contexto("simulado")["vigente"]["modelo"] is None

@@ -92,19 +92,24 @@ class RepoCalibracionesPostgres:
     def _contexto_origen(self, cursor, origen: str) -> dict:
         """Contexto de un único origen (vigente, última validación y último cero `tara`)."""
         cursor.execute(
-            "SELECT id, version, en_duda, creada_en FROM calibraciones WHERE origen=%s AND vigente",
+            "SELECT id, version, en_duda, creada_en, ficha FROM calibraciones "
+            "WHERE origen=%s AND vigente",
             (origen,),
         )
         fila = cursor.fetchone()
         vigente = None
         validacion = None
         if fila is not None:
-            id_cal, version, en_duda, creada_en = fila
+            id_cal, version, en_duda, creada_en, ficha = fila
             vigente = {
                 "id": str(id_cal),
                 "version": version,
                 "en_duda": en_duda,
                 "creada_en": creada_en,
+                # Modelo de conversión de la ficha (`Modelo.a_dict()`); `None` si la ficha no lo trae
+                "modelo": (ficha.get("modelo") or {}).get("parametros")
+                if isinstance(ficha, dict)
+                else None,
             }
             cursor.execute(
                 "SELECT id, resultado, terminada_en FROM validaciones_rapidas "

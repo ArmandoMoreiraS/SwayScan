@@ -4,9 +4,9 @@
 > Al iniciar sesión, usar `/contexto`.
 
 - **Última actualización:** 2026-12-13
-- **Feature activa:** ninguna (003 implementada; pendiente la primera calibración real)
-- **Fase:** 003 implementada (T01–T35); 406 tests pytest; E2E 67/68 (F20 falló una vez por carrera de tiempos; `--solo flujo` 42/42) (2026-12-13)
-- **Siguiente paso:** la persona hace la primera calibración real con `scripts/calibrar_plataforma.py` (requiere firmware con crudos, spec 006) o `/spec calculo-cop`. Verificación E2E: `python scripts/verificar_entorno.py` (~13 min).
+- **Feature activa:** ninguna (004 y 005 implementadas; revisión a posteriori pendiente, D-011)
+- **Fase:** 004 y 005 implementadas (2026-12-13)
+- **Siguiente paso:** la persona revisa las decisiones por defecto de 004/005 (§9 de cada spec), hace V-01..V-09 con la placa (`scripts/README-puente-usb.md`), la primera calibración real con `scripts/calibrar_plataforma.py` y mide en `localhost:4200`. Luego `/spec persistencia-series`. Verificación E2E: `python scripts/verificar_entorno.py [--con-puente]` (~14 min).
 - **Entorno:** levantado con `docker compose up -d --build` (2026-12-12). Disco C muy justo (~6 GB libres antes del build).
 - **Hoja de ruta:** 001 infra-base → 002 adquisicion-control (+ simulador, + enmienda D-009 de lecturas crudas) → 003 calibracion-malla → calculo-cop → plotter-cop → persistencia-series (MongoDB) → firmware-wifi-ws → **login-roles** → **proxy-https** (HTTPS/WSS + modo producción del frontend) → **despliegue-servidor** (servidor propio con `docker compose`, IP pública o dominio y certificado para HTTPS/WSS). Los números se asignan al abrir cada `/spec` (ya existe `specs/003-calibracion-malla/`, creada por la persona).
 - **Despliegue (acordado 2026-12-12):** servidor propio con el mismo `docker compose` (como prevé la constitución II/VIII); se descartó AWS. Desarrollo y pruebas siguen en local.
@@ -28,6 +28,8 @@
 |---|---|---|
 | 001 | Infraestructura base (compose, Postgres, Mongo, salud) | Implementada (2026-12-12) |
 | 003 | Calibración por software con malla de 9 posiciones | Implementada (2026-12-13) |
+| 004 | Puente USB PC ↔ ESP32 ↔ backend | Implementada (2026-12-13), falta V-01..V-09 con la placa |
+| 005 | COP en tiempo real y plotter en el frontend | Implementada (2026-12-13) |
 | 002 | Adquisición y control (contrato ESP32↔backend, REST, simulador, verificación e2e) | Implementada (2026-12-12), con enmienda D-009 (lecturas crudas) |
 
 ## Verificación T16 (spec 001) — 2026-12-12, parcial (Claude)
@@ -43,6 +45,7 @@
 - ⏳ No verificadas (opcionales): #4, #12, #14, #15, #16 y RNF-07 en Linux.
 
 ## Bloqueos / notas
+- F19 (002) cuenta las líneas «Descartadas» de todo el log del contenedor: falla si se repite la verificación sin reiniciar el backend. F25 (002) puede pasar de 2,5 s con el equipo cargado. F22, como F20, intermitente.
 - F20 (spec 002) es intermitente: a veces cuenta 1 válida menos que el simulador (muestra en tránsito al terminar la prueba). Revisar si se repite.
 - El test de rendimiento de la conversión (RNF-01, < 10 ms) puede fallar en Windows con el equipo cargado.
 - Disco C: ~5 GB libres tras limpieza de la persona (2026-12-12); vigilar antes de la spec de persistencia en MongoDB.

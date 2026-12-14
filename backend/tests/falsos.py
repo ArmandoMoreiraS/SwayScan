@@ -154,6 +154,7 @@ class RepoCalibracionesMemoria:
                 "version": vigente["version"],
                 "en_duda": vigente["en_duda"],
                 "creada_en": vigente["creada_en"],
+                "modelo": ((vigente["ficha"] or {}).get("modelo") or {}).get("parametros"),
             },
             "validacion": validacion,
             "cero": None
@@ -413,3 +414,16 @@ def muestra_json(prueba_id: str, seq: int, t_ms: int = 0, origen: str = "simulad
             "celdas_crudo": {"C1": 1000, "C2": -1000, "C3": 2000, "C4": -2000},
         }
     )
+
+
+class PublicadorFalso:
+    """Publicador en memoria del stream (spec 005, T07): guarda los mensajes que recibe el servicio."""
+
+    def __init__(self):
+        self.mensajes: list[dict] = []
+
+    def publicar(self, mensaje: dict) -> None:
+        self.mensajes.append(mensaje)
+
+    def tipos(self) -> list[str]:
+        return [m["tipo"] for m in self.mensajes]

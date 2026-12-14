@@ -1,0 +1,5 @@
+# Dependencias de los scripts que corren en la PC (puente USB, simulador, verificación).
+# Se instalan en el mismo venv del backend: backend/.venv/Scripts/python.exe -m pip install -r scripts/requirements.txt
+# No van en la imagen del backend.
+pyserial==3.5  # BSD-3-Clause
+websockets==17.4  # BSD-3-Clause

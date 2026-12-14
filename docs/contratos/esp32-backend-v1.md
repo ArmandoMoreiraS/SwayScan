@@ -15,6 +15,7 @@ ni derivan de mediciones reales.
 - **Formato:** cada mensaje es un objeto JSON en una trama de **texto**. Todo mensaje tiene el campo `"tipo"` (string).
 - **Campos desconocidos:** se ignoran (política de versiones, sección 7).
 - **Sin broker intermedio:** el mismo canal lleva muestras (dispositivo → backend) y comandos (backend → dispositivo).
+- Etapa 1 (USB): los mensajes viajan por Serial mediante el puente; ver [transporte-usb-v1.md](transporte-usb-v1.md). El contrato no cambia.
 
 ## 2. Secuencia
 

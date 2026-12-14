@@ -1,0 +1,132 @@
+<header class="cabecera">
+  <h1>Medición</h1>
+  <p class="aviso">Herramienta de investigación y apoyo; sus resultados no constituyen un diagnóstico médico.</p>
+  <p class="stream">Stream: {{ store.conexion() }}</p>
+  @if (store.incompatible()) {
+    <p class="error" role="alert">Aviso: versión de contrato del stream incompatible con esta pantalla.</p>
+  }
+  @if (store.errorRed(); as error) {
+    <p class="error" role="alert">{{ error.mensaje }}</p>
+  }
+</header>
+
+<div class="cuadricula">
+  <div class="columna">
+    <section class="panel" aria-label="Estado">
+      <h2>Estado</h2>
+      @let estado = store.estadoRest();
+      @if (estado) {
+        <p>Dispositivo: {{ estado.dispositivo.conectado ? 'conectado' : 'no conectado' }}
+          @if (estado.dispositivo.origen) { ({{ estado.dispositivo.origen }}) }
+          @if (estado.dispositivo.firmware) { · firmware {{ estado.dispositivo.firmware }} }
+        </p>
+      } @else {
+        <p>Consultando el estado…</p>
+      }
+      @let calibracion = store.calibracionVigente();
+      @if (calibracion) {
+        <p>Calibración vigente: versión {{ calibracion.version }}
+          @if (calibracion.en_duda) { <strong class="error">(en duda)</strong> }
+        </p>
+        @if (calibracion.validacion_rapida; as validacion) {
+          <p>Validación rápida: {{ validacion.resultado }}, {{ validacion.vigente ? 'vigente' : 'no vigente' }}
+            hasta {{ validacion.valida_hasta | date: 'HH:mm:ss' }}</p>
+        } @else {
+          <p>Validación rápida: sin validación</p>
+        }
+      } @else {
+        <p>Calibración vigente: ninguna</p>
+      }
+      @let cero = store.ceroVigente();
+      <p>Cero: {{ cero ? 'hace ' + cero.antiguedad_s + ' s' : 'sin tara' }}</p>
+    </section>
+
+    <section class="panel" aria-label="Control de la prueba">
+      <h2>Control</h2>
+      <div class="fila">
+        <button type="button" (click)="tarar()" [disabled]="!store.puedeTarar()">Tarar</button>
+      </div>
+      <label class="campo">Condición
+        <select aria-label="Condición de la prueba" [disabled]="!store.puedeIniciar()"
+          (change)="alCambiarCondicion($any($event.target).value)">
+          @for (c of condiciones; track c.valor) {
+            <option [value]="c.valor" [selected]="c.valor === condicion()">{{ c.texto }}</option>
+          }
+        </select>
+      </label>
+      <label class="campo">Duración (s)
+        <input type="number" aria-label="Duración en segundos" [value]="duracionTexto()"
+          [disabled]="!store.puedeIniciar()" (input)="alCambiarDuracion($any($event.target).value)" />
+      </label>
+      <div class="fila">
+        <button type="button" (click)="iniciar()" [disabled]="!store.puedeIniciar()">Iniciar</button>
+        <button type="button" (click)="detener()" [disabled]="!store.puedeDetener()">Detener</button>
+      </div>
+    </section>
+
+    <section class="panel mensajes" aria-live="polite">
+      @if (store.tara() === 'enCurso') { <p>Tara en curso…</p> }
+      @if (store.tara() === 'ok') { <p>Tara terminada</p> }
+      @if (store.error(); as error) {
+        <p class="error" role="alert">{{ error.mensaje }}</p>
+        @if (error.indicacion) { <p class="indicacion">{{ error.indicacion }}</p> }
+      }
+      @for (aviso of store.advertencias(); track $index) {
+        <p class="advertencia">{{ aviso }}</p>
+      }
+      @if (store.terminada(); as fin) {
+        <p>Prueba: {{ fin.estado }}</p>
+        <p class="contadores">Válidas: {{ fin.contadores.validas }} · Perdidas: {{ fin.contadores.perdidas }}
+          · Descartadas: {{ fin.contadores.descartadas }} · Frecuencia: {{ fin.contadores.frecuencia_hz ?? '—' }} Hz</p>
+      }
+    </section>
+
+    <section class="panel" aria-label="Lectura actual">
+      <h2>Lectura actual</h2>
+      <p class="peso">Peso: <strong>{{ store.pesoTexto() }}</strong></p>
+      @let ultima = store.ultimaMuestra();
+      @if (store.motivoCop(); as motivo) {
+        <p class="motivo">{{ motivo }}</p>
+      }
+      @if (ultima?.crudo; as crudo) {
+        <ul class="crudo">
+          @for (celda of celdas; track celda) {
+            <li>{{ celda }} {{ crudo[celda] }}</li>
+          }
+        </ul>
+      }
+      @if (ultima && ultima.celdas_saturadas.length > 0) {
+        @for (celda of ultima.celdas_saturadas; track celda) {
+          <p class="error">celda {{ celda }} saturada</p>
+        }
+      }
+    </section>
+  </div>
+
+  <section class="panel graficas" aria-label="Gráficas del COP">
+    <header class="cabecera-graficas">
+      <h2>COP</h2>
+      @if (store.datosSimulados()) {
+        <span class="badge-simulado">DATOS SIMULADOS</span>
+      }
+      <label class="campo-vista">Vista
+        <select aria-label="Vista de la trayectoria" (change)="alCambiarVista($any($event.target).value)">
+          <option value="completa">Plataforma completa</option>
+          <option value="ajustada">Ajustada a la trayectoria</option>
+        </select>
+      </label>
+    </header>
+    <div class="area-trayectoria">
+      <app-trayectoria [datos]="store.buffer.datos()" [version]="store.version()" [vista]="vista()" />
+    </div>
+    <div class="area-tiempo">
+      <app-tiempo [datos]="store.buffer.datos()" [version]="store.version()"
+        [duracionS]="store.duracionPrueba()" eje="x" />
+    </div>
+    <div class="area-tiempo">
+      <app-tiempo [datos]="store.buffer.datos()" [version]="store.version()"
+        [duracionS]="store.duracionPrueba()" eje="y" />
+    </div>
+    <p class="nota">Las series todavía no se guardan: los datos de esta pantalla no quedan almacenados.</p>
+  </section>
+</div>

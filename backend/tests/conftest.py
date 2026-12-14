@@ -22,9 +22,13 @@ def servicio_en_memoria():
     from app.acquisition.calibracion import ServicioCalibracion
     from app.acquisition.servicio import ServicioPruebas
     from app.main import app
+    from app.ws.difusor import Difusor
 
-    servicio = ServicioPruebas(RepoMemoria())
+    # Difusor del stream (spec 005 T10): el servicio publica en él, como en producción
+    difusor = Difusor()
+    servicio = ServicioPruebas(RepoMemoria(), publicador=difusor)
     app.state.servicio = servicio
+    app.state.difusor = difusor
     # Servicio de calibración en memoria (plan 003 T17)
     app.state.calibraciones = ServicioCalibracion(servicio, RepoCalibracionesMemoria())
     return servicio

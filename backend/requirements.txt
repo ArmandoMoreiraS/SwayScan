@@ -26,7 +26,6 @@ pydantic-settings==2.16.4
 pydantic_core==2.50.5
 pymongo==4.20.3
 Pygments==2.21.0
-pyserial==3.5
 pytest==9.2.0
 python-dotenv==1.2.4
 PyYAML==6.0.4

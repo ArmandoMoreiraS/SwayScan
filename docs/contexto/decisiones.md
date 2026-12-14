@@ -11,6 +11,33 @@ Formato:
 
 ---
 
+## D-013 — Decisiones técnicas del plan de la spec 005 (cop-plotter)  (2026-12-13 · Aceptada por D-011)
+**Decisión:** (1) conversión y publicación síncronas en `ServicioPruebas._procesar_muestra` (microsegundos, sin consultas
+a PostgreSQL durante la prueba: modelo y cero se cargan al iniciar); (2) `Difusor` con cola de 50 muestras por cliente,
+descarte de la más antigua y mensajes de control nunca descartados; (3) muestras anteriores al anuncio retenidas para
+garantizar el orden; (4) modelo ausente → `sin_calibracion`, nunca un valor inventado; (5) contrato `ws-stream` 1.0 con
+`estado` como primer mensaje y sin historial; (6) frontend con canvas propio y `signals`, `ConfigService` compartido
+(se retiran `RealtimeService` y `environment.wsUrl`); (7) grupo E2E `stream` S01..S09 enganchado en `grupo_calibracion`;
+F33 enmendada (el stream ya no es mudo).
+**Consecuencias:** sin persistencia de series todavía (principio IV parcial): la pantalla lo avisa.
+
+## D-012 — Decisiones técnicas del plan de la spec 004 (puente-usb)  (2026-12-13 · Aceptada por D-011)
+**Decisión:** (1) puente en `asyncio` con serie y WebSocket inyectables, `import serial` perezoso y Ctrl+C por
+`signal.signal`; (2) dependencias de los scripts en `scripts/requirements.txt` (`pyserial`, `websockets`), instaladas en
+`backend/.venv`; `pyserial` sale de la imagen del backend (no lo importa); (3) tests del puente en `backend/tests/`;
+(4) `Esp32Virtual` (SIMULADO) como serie falsa para tests y E2E opcional (`--con-puente`, filas U01..U04, estado
+`OMITIDA` si hay otro dispositivo); (5) los RNF largos se prueban escalados en pytest.
+**Consecuencias:** quien cree el venv debe instalar también `scripts/requirements.txt`.
+
+## D-011 — Flujo SDD automático, por una vez, para las specs 004 y 005  (2026-12-13 · Aceptada)
+**Contexto:** la persona pidió dejar "todo armado para recibir la data, hacer los cálculos y mostrar en el front el plot"
+y autorizó expresamente que Claude complete el flujo automáticamente "por esta vez".
+**Decisión:** excepción puntual al principio I (aprobación de la persona al final de cada fase) solo para las specs
+004 (puente-usb) y 005 (cop-plotter). Claude redacta spec, plan y tareas, toma las decisiones abiertas con la opción
+más simple compatible con la constitución, las marca en cada spec como "Decisión por defecto (D-011)" e implementa.
+**Consecuencias:** la persona revisa a posteriori las decisiones marcadas; cualquiera puede cambiarse con una enmienda.
+No se extiende a otras specs. No incluye commits ni push sin que la persona lo pida.
+
 ## D-010 — Decisiones técnicas del plan de la spec 003 (calibracion-malla)  (2026-12-13 · Aceptada)
 **Contexto:** plan de la 003 (`specs/003-calibracion-malla/plan.md`), aprobado por la persona.
 **Decisión:**

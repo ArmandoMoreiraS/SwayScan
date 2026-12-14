@@ -178,6 +178,8 @@ class Simulador:
         cierre: (código, motivo) de la trama de cierre, o None si no hubo cierre.
         comandos: comandos recibidos, con la clave extra "recibido_en" (time.monotonic()).
         enviadas: contadores de mensajes enviados (ver CONTADORES).
+        marcas_envio: instante `time.monotonic()` del envío por `seq` de la prueba en curso (SIMULADO; solo con
+            `registrar_envios=True`, para la verificación de latencia). Se vacía en cada `iniciar`.
     """
 
     def __init__(
@@ -188,6 +190,7 @@ class Simulador:
         cantidad: int = 20,
         desconecta_tras: int = 10,
         version_contrato: str = "1.0",
+        registrar_envios: bool = False,
     ):
         self.url = url
         self.modo = modo
@@ -201,6 +204,8 @@ class Simulador:
         self.cierre: tuple[int | None, str] | None = None
         self.comandos: list[dict] = []
         self.enviadas: dict[str, int] = {clave: 0 for clave in CONTADORES}
+        self.registrar_envios = registrar_envios
+        self.marcas_envio: dict[int, float] = {}
 
         self._prueba_id: str | None = None
         self._tarea_muestras: asyncio.Task | None = None
@@ -282,6 +287,7 @@ class Simulador:
 
     async def _iniciar(self, ws, comando: dict) -> None:
         """Acepta la prueba y arranca el envío de muestras desde seq 0 (o la rechaza en rechaza_iniciar)."""
+        self.marcas_envio = {}
         if self.modo == "rechaza_iniciar":
             await self._responder(ws, comando, "rechazado", motivo="simulado")
             return
@@ -360,6 +366,8 @@ class Simulador:
             return seq + 2
 
         mensaje = self._muestra(prueba_id, seq, t_ms)
+        if self.registrar_envios:
+            self.marcas_envio[seq] = time.monotonic()
         await ws.send(json.dumps(mensaje))
         self.enviadas["validas"] += 1
         siguiente = seq + 1

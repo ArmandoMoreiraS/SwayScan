@@ -540,8 +540,20 @@ async def _c14() -> tuple[bool, str]:
 # ---------------------------------------------------------------------------
 
 
-def ejecutar(tabla: Tabla) -> None:
-    """Registra en `tabla` las filas C01..C14 (C13 al final, ver el docstring del módulo)."""
+def _ganchear(ganchos: dict | None, id_: str, tabla: Tabla) -> None:
+    """Llama al gancho de `id_` si existe. Los ganchos permiten que otros grupos corran con la calibración
+    simulada en el estado que necesitan (por ejemplo, el grupo stream tras C03 y tras C12)."""
+    gancho = (ganchos or {}).get(id_)
+    if gancho is not None:
+        gancho(tabla)
+
+
+def ejecutar(tabla: Tabla, ganchos: dict | None = None) -> None:
+    """Registra en `tabla` las filas C01..C14 (C13 al final, ver el docstring del módulo).
+
+    `ganchos` (opcional) mapea un id de fila (`"C03"`, `"C12"`) a una función `fn(tabla)` que registra filas
+    adicionales justo después de esa fila: sin calibración vigente tras C03 y con la vigente simulada tras C12.
+    """
     RESPUESTAS.clear()
     _ESTADO.clear()
     try:
@@ -553,6 +565,7 @@ def ejecutar(tabla: Tabla) -> None:
     comprobar(tabla, "C01", "Tablas ceros, calibraciones y validaciones_rapidas y columnas nuevas de pruebas", "RF-23", lambda: asyncio.run(_c01()))
     comprobar(tabla, "C02", "tarar registra un cero (4 valores, lecturas, origen simulado, fuente tara) y /estado lo muestra", "RF-02", lambda: asyncio.run(_con_limpieza(_c02)()))
     comprobar(tabla, "C03", "Sin calibración simulada vigente, la prueba se inicia con calibracion SIMULADO y calibracion_id nulo", "RF-03", lambda: asyncio.run(_con_limpieza(_c03)()))
+    _ganchear(ganchos, "C03", tabla)
     comprobar(tabla, "C04", "Calibración completa con el simulador: aceptada, vigente, versión mayor, métricas, ajuste < 10 s y una sola vigente", "RF-05, RF-09..RF-14, RF-16..RF-20, RF-24, RNF-02, RNF-05", lambda: asyncio.run(_con_limpieza(_c04)()))
     comprobar(tabla, "C05", "Ficha con 45 capturas, crudos de 30-50 lecturas por celda, masa verificada y persona sin identidad", "RF-11, RF-13, RF-14, RF-21, RF-23, RNF-07", lambda: asyncio.run(_con_limpieza(_c05)()))
     comprobar(tabla, "C06", "Inmutabilidad: el detalle no cambia tras consultar y los crudos son idénticos", "RF-01, RF-23", lambda: asyncio.run(_con_limpieza(_c06)()))
@@ -562,5 +575,6 @@ def ejecutar(tabla: Tabla) -> None:
     comprobar(tabla, "C10", "Cambio de mecánica entre malla y validación: rechazada con criterios y la vigente anterior sigue", "RF-20, RF-22, RF-34", lambda: asyncio.run(_con_limpieza(_c10)()))
     comprobar(tabla, "C11", "Validación rápida con mecánica correcta: pasa, valida_hasta ≈ 12 h, menos de 5 min y visible en /estado", "RF-29..RF-31, RNF-05", lambda: asyncio.run(_con_limpieza(_c11)()))
     comprobar(tabla, "C12", "Validación con factor 1,25: falla y en duda; restaurada, pasa y limpia la duda", "RF-30, RF-31", lambda: asyncio.run(_con_limpieza(_c12)()))
+    _ganchear(ganchos, "C12", tabla)
     comprobar(tabla, "C14", "Con calibración en curso: POST /pruebas, tarar y POST /validaciones-rapidas dan 409 procedimiento_en_curso", "spec §7", lambda: asyncio.run(_con_limpieza(_c14)()))
     comprobar(tabla, "C13", "Retirar la vigente con motivo: sin vigente simulada y motivo y fecha en el detalle", "RF-25, RF-26", lambda: asyncio.run(_con_limpieza(_c13)()))

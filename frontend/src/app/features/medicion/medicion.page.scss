@@ -1,0 +1,152 @@
+:host {
+  display: block;
+  color: #1f2937;
+  font-family: system-ui, sans-serif;
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.4rem;
+}
+
+h2 {
+  margin: 0 0 8px;
+  font-size: 1rem;
+}
+
+.cabecera {
+  padding: 8px 16px 0;
+}
+
+.aviso {
+  margin: 4px 0;
+  font-weight: 600;
+  color: #7c2d12;
+}
+
+.stream {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+// En 1280×720 la pantalla cabe sin desplazar la página (RF-24)
+.cuadricula {
+  display: grid;
+  grid-template-columns: minmax(280px, 340px) 1fr;
+  gap: 12px;
+  padding: 12px 16px 16px;
+  height: calc(100vh - 120px);
+  min-height: 560px;
+}
+
+.columna {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: auto;
+  min-height: 0;
+}
+
+.panel {
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: #ffffff;
+  font-size: 0.9rem;
+
+  p {
+    margin: 4px 0;
+  }
+}
+
+.fila {
+  display: flex;
+  gap: 8px;
+  margin: 6px 0;
+}
+
+.campo {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 6px 0;
+}
+
+button {
+  padding: 6px 12px;
+  border-radius: 6px;
+  border: 1px solid #1d4ed8;
+  background: #2563eb;
+  color: #ffffff;
+  cursor: pointer;
+
+  &:disabled {
+    border-color: #9ca3af;
+    background: #e5e7eb;
+    color: #6b7280;
+    cursor: not-allowed;
+  }
+}
+
+.error {
+  color: #b91c1c;
+  font-weight: 600;
+}
+
+.indicacion,
+.nota,
+.motivo {
+  color: #374151;
+}
+
+.advertencia {
+  color: #92400e;
+}
+
+.crudo {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+
+.graficas {
+  display: grid;
+  grid-template-rows: auto minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 6px;
+  min-height: 0;
+}
+
+.cabecera-graficas {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+
+  h2 {
+    margin: 0;
+  }
+}
+
+.campo-vista {
+  margin-left: auto;
+}
+
+.badge-simulado {
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: #fde68a;
+  color: #78350f;
+  font-weight: 700;
+}
+
+.area-trayectoria,
+.area-tiempo {
+  min-height: 0;
+  height: 100%;
+}
+
+@media (max-width: 900px) {
+  .cuadricula {
+    grid-template-columns: 1fr;
+    height: auto;
+  }
+}

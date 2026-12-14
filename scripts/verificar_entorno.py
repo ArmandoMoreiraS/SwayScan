@@ -1,7 +1,7 @@
 """Orquestador de la verificación automática de SwayScan (spec 002, plan §4.1, tarea T29).
 
 Ejecuta, contra el entorno Docker real, los grupos de comprobaciones I01..I12 (infraestructura),
-F01..F37 (flujos A, B y C), C01..C15 (calibración, spec 003) y deja registrado el resultado en una tabla PASA/FALLA.
+F01..F37 (flujos A, B y C), C01..C15 (calibración, spec 003) y S01..S09 (stream /ws/stream, spec 005) y deja registrado el resultado en una tabla PASA/FALLA.
 
 **Usa datos SIMULADOS** (`scripts/simulador_esp32.py`, origen `simulado`). No borra volúmenes
 (sin opciones de borrado de volúmenes), no imprime valores de `.env` y solo borra los registros
@@ -11,9 +11,12 @@ Uso:
     python scripts/verificar_entorno.py              # infraestructura + flujos A, B y C + calibración
     python scripts/verificar_entorno.py --solo infra
     python scripts/verificar_entorno.py --solo flujo
-    python scripts/verificar_entorno.py --solo calibracion   # solo C01..C14 (y C15 y las finales)
+    python scripts/verificar_entorno.py --solo calibracion   # C01..C15, S01..S09 (stream, dentro de la calibración) y las finales
+    python scripts/verificar_entorno.py --con-puente         # opcional: añade U01..U04 (puente USB con un ESP32 virtual SIMULADO)
 
-La calibración simulada (C01..C15) añade ≈ 10 min: con el grupo de calibración el límite de duración es de 20 min.
+La calibración simulada (C01..C15) añade ≈ 10 min y el grupo stream (S01..S09, dentro de la calibración) ≈ 2.5 min:
+con el grupo de calibración el límite de duración es de 20 min. `--solo infra` y `--solo flujo` no ejecutan S01..S09.
+La bandera `--con-puente` es opcional: sin ella no se ejecuta el grupo del puente y la verificación queda igual.
 
 Devuelve 0 solo si todas las filas pasan.
 """
@@ -30,7 +33,15 @@ _CARPETA_SCRIPTS = str(RAIZ / "scripts")
 if _CARPETA_SCRIPTS not in sys.path:
     sys.path.insert(0, _CARPETA_SCRIPTS)
 
-from verificacion import grupo_calibracion, grupo_flujo_a, grupo_flujo_b, grupo_flujo_c, grupo_infra
+from verificacion import (
+    grupo_calibracion,
+    grupo_flujo_a,
+    grupo_flujo_b,
+    grupo_flujo_c,
+    grupo_infra,
+    grupo_puente,
+    grupo_stream,
+)
 from verificacion.grupo_flujo_c import servicios_en_ejecucion
 from verificacion.nucleo import (
     ErrorVerificacion,
@@ -171,7 +182,7 @@ def _limpiar(tabla: Tabla, ctx: dict | None) -> None:
     comprobar(tabla, "L", "Limpieza: servicios restaurados y registros simulados nuevos borrados", "RNF-09, RF-37", fn)
 
 
-def _ejecutar_grupos(tabla: Tabla, solo: str | None) -> None:
+def _ejecutar_grupos(tabla: Tabla, solo: str | None, con_puente: bool = False) -> None:
     if solo in (None, "infra"):
         grupo_infra.ejecutar(tabla)
     if solo in (None, "flujo"):
@@ -179,8 +190,15 @@ def _ejecutar_grupos(tabla: Tabla, solo: str | None) -> None:
         grupo_flujo_b.ejecutar(tabla)
         grupo_flujo_c.ejecutar(tabla)
     # Después de los flujos: la calibración usa el simulador y deja su propia limpieza (spec 003).
+    # Los ganchos ejecutan el grupo stream (S01..S09, spec 005) sin calibración tras C03 y con la calibración SIMULADA tras C12.
     if solo in (None, "calibracion"):
-        grupo_calibracion.ejecutar(tabla)
+        grupo_calibracion.ejecutar(
+            tabla,
+            ganchos={"C03": grupo_stream.filas_sin_calibracion, "C12": grupo_stream.filas_con_calibracion},
+        )
+    # Opcional (spec 004, T17): puente USB con un ESP32 virtual SIMULADO. Sin `--con-puente` no se ejecuta.
+    if con_puente:
+        grupo_puente.ejecutar(tabla)
 
 
 def _comprobaciones_finales(tabla: Tabla, ctx: dict) -> None:
@@ -237,8 +255,13 @@ def main(argv: list[str] | None = None) -> int:
         choices=("infra", "flujo", "calibracion"),
         help=(
             "Ejecuta solo las comprobaciones de infraestructura (I01..I12), de flujo (F01..F37) "
-            "o de calibración (C01..C14, con C15 y las finales); sin esta opción, todas"
+            "o de calibración (C01..C15, con S01..S09 y las finales); sin esta opción, todas"
         ),
+    )
+    parser.add_argument(
+        "--con-puente",
+        action="store_true",
+        help="añade la comprobación opcional del puente USB con un ESP32 virtual SIMULADO (U01..U04)",
     )
     args = parser.parse_args(argv)
 
@@ -253,7 +276,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         ctx = _preparar(tabla)
         if ctx is not None:
-            _ejecutar_grupos(tabla, args.solo)
+            _ejecutar_grupos(tabla, args.solo, args.con_puente)
     finally:
         _limpiar(tabla, ctx)
     if ctx is not None:

@@ -194,15 +194,27 @@ async def _f23() -> tuple[bool, str]:
     return ok, f"fuera_de_orden {fuera} (simulador {enviadas['fuera_de_orden']})"
 
 
-async def _sin_mensajes_stream(segundos: float) -> bool:
-    """True si `/ws/stream` no envía ningún mensaje en `segundos`."""
+async def _primer_mensaje_stream() -> tuple[bool, str]:
+    """Un cliente nuevo de `/ws/stream` durante una prueba recibe `estado` primero y después una `muestra` (3 s).
+
+    Enmienda de 005 (RF-09, RF-12): el canal de salida ya no está en silencio durante una prueba.
+    """
     url = base_url().replace("http://", "ws://") + "/ws/stream"
+    tipos: list[str] = []
     async with connect(url) as ws:
         try:
-            await asyncio.wait_for(ws.recv(), segundos)
-        except TimeoutError:
-            return True
-    return False
+            primero = json.loads(await asyncio.wait_for(ws.recv(), 3))
+        except (TimeoutError, ValueError):
+            return False, "sin primer mensaje en 3 s"
+        tipos.append(primero.get("tipo") if isinstance(primero, dict) else "no_objeto")
+        limite = asyncio.get_running_loop().time() + 3
+        while "muestra" not in tipos and asyncio.get_running_loop().time() < limite:
+            try:
+                mensaje = json.loads(await asyncio.wait_for(ws.recv(), max(0.1, limite - asyncio.get_running_loop().time())))
+            except (TimeoutError, ValueError):
+                break
+            tipos.append(mensaje.get("tipo") if isinstance(mensaje, dict) else "no_objeto")
+    return tipos[0] == "estado" and "muestra" in tipos, f"tipos recibidos: {', '.join(tipos[:4])}{'…' if len(tipos) > 4 else ''}"
 
 
 async def _f33() -> tuple[bool, str]:
@@ -214,13 +226,13 @@ async def _f33() -> tuple[bool, str]:
             if not es_uuid(pid or ""):
                 raise ErrorVerificacion(f"iniciar devolvió HTTP {estado_http}")
             await esperar_a(lambda: _llegan_muestras(sim), 3)
-            sin_mensajes = await _sin_mensajes_stream(2)
+            stream_ok, detalle_stream = await _primer_mensaje_stream()
             colecciones = await asyncio.to_thread(mongo_eval, MONGO_BD + ".getCollectionNames().length")
         finally:
             await detener_prueba(pid)
-    ok = sin_mensajes and colecciones == "0"
+    ok = stream_ok and colecciones == "0"
     return ok, (
-        f"stream sin mensajes durante la prueba: {'sí' if sin_mensajes else 'NO'}; "
+        f"/ws/stream durante la prueba ({detalle_stream}): {'estado y muestra' if stream_ok else 'NO'}; "
         f"colecciones en MongoDB: {colecciones}"
     )
 
@@ -404,7 +416,7 @@ def ejecutar(tabla: Tabla) -> None:
     comprobar(tabla, "F21", "Modo salta_seq: perdidas = 3", "RF-19", _ejecutar_async(_f21))
     comprobar(tabla, "F22", "Modo duplica: duplicadas coinciden y no cuentan como válidas", "RF-19", _ejecutar_async(_f22))
     comprobar(tabla, "F23", "Modo desordena: fuera_de_orden coincide con las inyectadas", "RF-19", _ejecutar_async(_f23))
-    comprobar(tabla, "F33", "Sin series en MongoDB y /ws/stream sin mensajes durante una prueba", "RF-21", _ejecutar_async(_f33))
+    comprobar(tabla, "F33", "Sin series en MongoDB; /ws/stream envía estado y luego muestras durante una prueba", "RF-21 (002, enmendado por 005 RF-09/RF-12)", _ejecutar_async(_f33))
     comprobar(tabla, "F34", "Tipo desconocido ignorado sin cerrar la conexión; /estado sin secretos", "RNF-07", _ejecutar_async(_f34))
     comprobar(tabla, "F38", "Muestras con decimal, fuera de rango o bool inválidas; negativas y extremos válidos", "RF-18, RF-35", _ejecutar_async(_f38))
     comprobar(tabla, "F39", "tarar: terminado sin vacío válido se rechaza; con vacío válido se acepta", "RF-06, RF-15, RF-35", _ejecutar_async(_f39))

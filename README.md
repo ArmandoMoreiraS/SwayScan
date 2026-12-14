@@ -191,12 +191,66 @@ Modos de fallo:
 
 **Aviso:** recargar el backend (`docker compose restart backend`) corta la conexión del simulador y de cualquier ESP32 real. Hay que volver a conectarlo.
 
+## Puente USB (spec 004, etapa 1 con la placa por cable)
+
+Reenvía el puerto serie del ESP32 (USB) al WebSocket del backend, para laboratorio y depuración. Con la placa conectada por USB:
+
+```bash
+backend/.venv/Scripts/python.exe -m pip install -r scripts/requirements.txt
+python scripts/puente_usb.py --puerto COM3 --url ws://localhost:8000/ws/dispositivo
+```
+
+Antes de arrancarlo, cerrar el Monitor Serie y `probar_usb.py`, y parar el simulador (si no, el backend responde `4002`).
+Guía completa, códigos de cierre y verificaciones con la placa: [scripts/README-puente-usb.md](scripts/README-puente-usb.md).
+
 ## Control de pruebas por REST
 
 El frontend inicia y detiene las pruebas con REST, y el backend envía el comando al dispositivo por WebSocket. Los contratos están versionados en:
 
 - [docs/contratos/rest-v1.md](docs/contratos/rest-v1.md): `GET /health`, `POST /pruebas`, `POST /pruebas/{id}/detener`, `POST /dispositivo/tarar` y `GET /estado`.
 - [docs/contratos/esp32-backend-v1.md](docs/contratos/esp32-backend-v1.md): mensajes entre el ESP32 (o el simulador) y el backend.
+
+## Medición en el navegador (spec 005)
+
+La pantalla de medición (`http://localhost:4200`) muestra la plataforma en tiempo real: la trayectoria del COP en el plano X-Y, el COP X e Y frente al tiempo y el peso. Recibe los datos por `/ws/stream` (contrato [docs/contratos/ws-stream-v1.md](docs/contratos/ws-stream-v1.md)) y envía los comandos por REST.
+
+**Flujo de una prueba:**
+
+1. Comprobar en la pantalla que el dispositivo está conectado.
+2. **Tarar** con la plataforma vacía. Sin un cero reciente la prueba no usa la calibración para el peso y el COP.
+3. Elegir la **condición** (1: ojos abiertos, superficie rígida; 2: ojos cerrados, rígida; 3: ojos abiertos, blanda; 4: ojos cerrados, blanda) y la **duración** en segundos, y pulsar **Iniciar**.
+4. Seguir el plotter. La vista de la trayectoria puede ser *Plataforma completa* o *Ajustada a la trayectoria* (solo cambia la escala de la vista).
+5. **Detener** termina la prueba antes de tiempo; si no se pulsa, termina al cumplir la duración. La pantalla conserva lo dibujado al terminar.
+
+**Mensajes de error.** Cada error muestra un mensaje y, cuando hay una acción posible, una indicación. Los conflictos de estado llegan como HTTP 409 con el código del backend:
+
+| Código | Mensaje y qué hacer |
+|---|---|
+| `prueba_activa` | Hay una prueba en curso: deténgala o espere a que termine. |
+| `operacion_en_curso` | Espere a que termine la operación en curso. |
+| `procedimiento_en_curso` | Hay una calibración o validación en curso. |
+| `dispositivo_no_conectado` | Conecte el dispositivo. |
+| `cero_desactualizado` | Tare de nuevo con la plataforma vacía. |
+| `sin_calibracion_vigente`, `validacion_rapida_requerida`, `calibracion_en_duda` | Ejecute la calibración o la validación rápida con el script de laboratorio (`scripts/calibrar_plataforma.py`). |
+
+Otros errores usan su propio código (por ejemplo `postgres_no_disponible`, HTTP 503, o `dispositivo_rechazo`, HTTP 502): reintente en unos segundos.
+
+**Datos SIMULADOS.** Cuando la prueba es de origen simulado, la pantalla muestra la etiqueta **DATOS SIMULADOS**. Sin calibración vigente, la prueba se hace en modo `sin_calibracion`: la pantalla muestra el crudo de las celdas, pero no el peso ni el COP.
+
+**Sin hardware.** Para probar la pantalla sin la placa (todo SIMULADO):
+
+```bash
+docker compose up -d --build
+python scripts/simulador_esp32.py --url ws://127.0.0.1:8000/ws/dispositivo --modo normal
+python scripts/calibrar_plataforma.py calibrar --simulado   # calibración SIMULADA; arranca su propio simulador
+```
+
+Ajuste el puerto del `--url` si cambió `BACKEND_PORT`. No ejecute a la vez el simulador anterior y `calibrar --simulado`: los dos simulan el mismo dispositivo.
+
+**Limitaciones.**
+
+- **Las series no se guardan todavía.** La prueba queda registrada en PostgreSQL, pero las series crudas en MongoDB llegan en una spec posterior de persistencia.
+- **Herramienta de investigación y apoyo.** Sus resultados no constituyen un diagnóstico médico; la pantalla lo indica.
 
 ## Verificación automática
 
@@ -206,14 +260,14 @@ El frontend inicia y detiene las pruebas con REST, y el backend envía el comand
 python scripts/verificar_entorno.py              # infraestructura, flujos A, B y C, y calibración
 python scripts/verificar_entorno.py --solo infra # solo I01..I12
 python scripts/verificar_entorno.py --solo flujo # solo F01..F39
-python scripts/verificar_entorno.py --solo calibracion # solo C01..C15 (y las finales)
+python scripts/verificar_entorno.py --solo calibracion # solo C01..C15, S01..S09 (stream) y las finales
 ```
 
 - **Qué hace:** deja el entorno arriba, ejecuta las comprobaciones (cada una es una fila PASA/FALLA con su requisito), detiene y restaura PostgreSQL, MongoDB y el backend cuando un escenario lo necesita, y al final imprime la tabla. Sale con código 0 solo si todas las filas pasan.
-- **Duración:** menos de 10 minutos sin el grupo de calibración. El grupo `calibracion` (C01..C15) añade unos 10 minutos (dos calibraciones completas con el simulador y dos validaciones rápidas); con él el límite es de 20 minutos (la fila `T` lo comprueba).
+- **Duración:** menos de 10 minutos sin el grupo de calibración. El grupo `calibracion` (C01..C15) añade unos 10 minutos (dos calibraciones completas con el simulador y dos validaciones rápidas). Dentro de él, el grupo stream (S01..S09) añade unos 2,5 minutos. Con ambos el límite es de 20 minutos (la fila `T` lo comprueba). La ejecución completa tiene 77 filas (68 anteriores, con F33 enmendada, más S01..S09).
 - **Requisitos:** Docker Desktop en marcha y un `.env` en la raíz del repositorio. No se publica ningún secreto.
 - **Seguridad de los datos:** no borra volúmenes (no usa `down -v`), no imprime valores de `.env` y solo borra los registros `origen='simulado'` que la propia verificación creó. Al terminar deja el entorno sano y el simulador detenido.
-- **Comprobaciones:** `I01..I12` (infraestructura: compose, arranque, salud, puertos, caídas de bases, frontend y logs), `F01..F39` (migraciones, conexión, control de pruebas, recepción de muestras, fallos y recuperación), `F36`/`F37` (estado final sin cambios en `.env` ni en git, y registros previos intactos) y `C01..C15` (calibración, spec 003: cero, calibración completa con el simulador, ficha, inmutabilidad, rechazos, validación rápida, retirada, procedimiento en curso y limpieza).
+- **Comprobaciones:** `I01..I12` (infraestructura: compose, arranque, salud, puertos, caídas de bases, frontend y logs), `F01..F39` (migraciones, conexión, control de pruebas, recepción de muestras, fallos y recuperación), `F36`/`F37` (estado final sin cambios en `.env` ni en git, y registros previos intactos) `C01..C15` (calibración, spec 003: cero, calibración completa con el simulador, ficha, inmutabilidad, rechazos, validación rápida, retirada, procedimiento en curso y limpieza) y `S01..S09` (stream `/ws/stream`, spec 005: estado inicial, muestras sin calibración y calibradas, contadores frente a PostgreSQL, fallos del simulador, plataforma vacía, saturación, carga de tres clientes con latencia, captura de validación y ausencia de secretos).
 - **Calibración en la verificación:** todo es **SIMULADO**. Antes de empezar guarda la calibración simulada vigente y la retira; al terminar borra solo las calibraciones, ceros y validaciones simulados que creó y restaura la vigente previa. `C15` comprueba que los conteos son los iniciales y que las respuestas no contienen secretos.
 - **Filas de la enmienda D-009 (lecturas crudas):**
   - `F38`: muestras con decimal, fuera de rango o bool inválidas; negativas y extremos válidos (cliente WebSocket directo que se presenta como simulado).
