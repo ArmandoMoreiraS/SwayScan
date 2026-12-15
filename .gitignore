@@ -6,6 +6,7 @@ venv/
 
 # Secretos
 .env
+conexionwificredenciales.cpp
 .env.*
 !.env.example
 

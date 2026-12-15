@@ -11,6 +11,33 @@ Formato:
 
 ---
 
+## D-016 — Transporte MQTT (Mosquitto) para la PCB  (2026-12-14 · Propuesta, pendiente de aprobación)
+**Contexto:** la persona dispone de un broker Mosquitto (con usuario y clave) y de una MongoDB externa, y registró la
+plataforma en la base con `device_uuid` `51394058-c336-4ed8-9cbd-0e59b69688d0`. La app que inicia y detiene las sesiones
+publica en `platforms/{device_uuid}/commands/start` y `…/commands/stop`, sin payload (contrato 1.1). Pidió unificar
+el firmware de la PCB con ese esquema y que el ESP32 envíe **solo** `timestamp` y el crudo de cada celda.
+**Decisión:**
+- Nueva variante de firmware `mqtt` (`firmware/swayscan/src/main_mqtt.cpp`, `pio run -e mqtt`), sin cambiar `usb` ni `wifi`.
+  Contrato `docs/contratos/mqtt-plataforma-v1.md` 2.0 (tópicos de la app): lecturas en `platforms/{device_uuid}/readings`
+  a 10 Hz tras `…/status/started`; `timestamp` = `millis()`.
+- **Enmienda a D-009 (pedida por la persona):** el ESP32 tara al recibir `start` (~2 s con la plataforma vacía) y envía
+  lectura − tara en cuentas; no aplica factor ni COP. La tara usada no se transmite (solo por Serial).
+- WiFi, broker, usuario, clave MQTT y `device_uuid` se configuran en WiFiManager y se guardan en el ESP32; ninguna
+  credencial va en el código (constitución VI).
+- La app de la persona publica `start`/`stop`, consume la telemetría y la guarda en su base; el repo no incluye
+  suscriptor propio (se hizo uno y se retiró el mismo día a petición de la persona).
+- **Enmienda a la constitución II (v1.1 → v1.2, pendiente):** el canal ESP32 ↔ servidor pasa a ser MQTT con broker,
+  en lugar de WebSocket directo sin broker (D-004/D-005). El backend FastAPI y la variante WebSocket quedan como están
+  sin usarse en este camino (la persona pidió omitirlo).
+- **Riesgo aceptado temporalmente:** MQTT en 1883 **sin TLS** (contradice VI, "todo el tráfico cifrado"). Mejora: TLS en 8883.
+**Consecuencias:**
+- La calibración (cero y modelo) y el COP deben aplicarse fuera del ESP32, a partir de los crudos. Las sensibilidades
+  de `sens_medido.json` ya no se usan en el firmware.
+- Hay dos caminos de adquisición (WebSocket/USB → backend FastAPI, y MQTT → app de la persona).
+- Sin spec previa (excepción al principio I a petición de la persona); conviene abrir `/spec` para la integración con el backend.
+- `conexionwificredenciales.cpp` (con credenciales en claro) queda en `.gitignore`.
+
+
 ## D-015 — Límite de deriva entre vacíos de 0.3 kg (enmienda a la 003)  (2026-12-13 · Aceptada)
 **Contexto:** con la plataforma real vacía y sin tocar, el cero de cada canal deriva de forma independiente (rango total
 0,67 kg en 5 min; en vacíos separados 36–60 s solo pasa el 29–40 % con 0,1 kg). Las celdas son de medio puente (3 hilos)
