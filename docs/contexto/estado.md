@@ -3,15 +3,18 @@
 > Hilo de trabajo. Lo actualizan las skills `/spec`, `/planificar` e `/implementar`.
 > Al iniciar sesión, usar `/contexto`.
 
-- **Última actualización:** 2026-12-13
+- **Última actualización:** 2026-12-15
 - **Feature activa:** ninguna (004 y 005 implementadas; revisión a posteriori pendiente, D-011)
 - **Fase:** 004 y 005 implementadas (2026-12-13)
 - **Siguiente paso:** la persona revisa las decisiones por defecto de 004/005 (§9 de cada spec), hace V-01..V-09 con la placa (`scripts/README-puente-usb.md`), la primera calibración real con `scripts/calibrar_plataforma.py` y mide en `localhost:4200`. Luego `/spec persistencia-series`. Verificación E2E: `python scripts/verificar_entorno.py [--con-puente]` (~14 min).
+- **PCB por MQTT (D-016, propuesta):** el firmware `firmware/swayscan` (env `mqtt`) recibe `start`/`stop` y envía crudos tarados por Mosquitto al sistema de la plataforma (`docs/contratos/mqtt-plataforma-v1.md` v2.1); este camino no pasa por el backend FastAPI. Pendiente: aprobar D-016 y la constitución v1.2.
 - **Entorno:** levantado con `docker compose up -d --build` (2026-12-12). Disco C muy justo (~6 GB libres antes del build).
 - **Hoja de ruta:** 001 infra-base → 002 adquisicion-control (+ simulador, + enmienda D-009 de lecturas crudas) → 003 calibracion-malla → calculo-cop → plotter-cop → persistencia-series (MongoDB) → firmware-wifi-ws → **login-roles** → **proxy-https** (HTTPS/WSS + modo producción del frontend) → **despliegue-servidor** (servidor propio con `docker compose`, IP pública o dominio y certificado para HTTPS/WSS). Los números se asignan al abrir cada `/spec` (ya existe `specs/003-calibracion-malla/`, creada por la persona).
 - **Despliegue (acordado 2026-12-12):** servidor propio con el mismo `docker compose` (como prevé la constitución II/VIII); se descartó AWS. Desarrollo y pruebas siguen en local.
 
 ## Hecho
+- **Calibración con malla de 9 puntos realizada con la plataforma real (2026-12-14):** pesa de 20 lb en las 9 posiciones A1..A9 de la malla 3×3 (spec 003, RF-09), más la pesa en el centro y sobre C2 y una persona de 88.7 kg; ajuste lineal por celda por mínimos cuadrados y ajuste de +1.9 % con dos pruebas de pie. Sensibilidades `[-9573.5, 9604.5, 19030.7, -20457.8]` cuentas/kg (`sens_aprox_mqtt.json`, ficha en `firmware/calibracion/resultados/calibracion_aprox_mqtt_20261214.json`). Es **aproximada**: con la pesa de 9 kg el peso sale 9.6–13.3 kg y el error de COP es de ~60 mm RMS (máx. 121 mm en A7); sesgo de COP con persona ≈ +20 mm en x; pesa no verificada; deriva del cero ~0.3 kg/min, por eso se tara en cada prueba. Se hizo por MQTT, no con `scripts/calibrar_plataforma.py`.
+- Firmware MQTT de la PCB (`firmware/swayscan`, `swayscan-fw-0.6-mqtt`) subido a la placa y verificado con la app: `status/started` vacío y lecturas guardadas (2026-12-15).
 - Gobernanza de IA (`CLAUDE.md`, `GOBERNANZA_IA.md`, `.claude/settings.json`).
 - Repositorio git con `main` / `develop`; estructura `firmware/`, `backend/`, `frontend/`.
 - Flujo SDD: agentes `spec-writer` (Opus), `planner` (Sonnet), `implementer` (Haiku);

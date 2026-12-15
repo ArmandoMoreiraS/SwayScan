@@ -1,0 +1,95 @@
+{
+ "fecha": "2026-12-14",
+ "tipo": "APROXIMADA (modelo lineal por celda, kg_i=(crudo_i-cero_i)/s_i)",
+ "sensibilidad_cuentas_por_kg": {
+  "C1": -9573.5,
+  "C2": 9604.5,
+  "C3": 19030.7,
+  "C4": -20457.8
+ },
+ "datos": [
+  "mqtt_sesion_20261214_225843 (persona 88.7 kg, 5-26 s)",
+  "mqtt_sesion_20261214_230219 (pesa 20 lb centro y sobre C2)",
+  "mqtt_sesion_20261214_231008 (malla A1..A9, pesa 20 lb)"
+ ],
+ "masa_pesa_kg": 9.072,
+ "masa_pesa_verificada": false,
+ "peso_persona_kg": 88.7,
+ "metodo": "mínimos cuadrados: peso y momentos de cada posición de la pesa + peso total de la persona; cero de la malla interpolado (deriva lineal); luego factor común para que la persona marque 88.7 kg",
+ "factor_escala_comun": 1.1064,
+ "errores_con_pesa_9kg": {
+  "peso_kg_por_posicion": {
+   "A1": 9.62,
+   "A2": 10.47,
+   "A3": 10.6,
+   "A4": 11.37,
+   "A5": 12.51,
+   "A6": 12.62,
+   "A7": 13.32,
+   "A8": 12.78,
+   "A9": 11.34,
+   "centro": 11.92,
+   "sobreC2": 10.8
+  },
+  "error_cop_mm_por_posicion": {
+   "A1": 48.0,
+   "A2": 40.0,
+   "A3": 65.0,
+   "A4": 51.0,
+   "A5": 7.0,
+   "A6": 62.0,
+   "A7": 121.0,
+   "A8": 82.0,
+   "A9": 73.0,
+   "centro": 22.0,
+   "sobreC2": 50.0
+  }
+ },
+ "limitaciones": [
+  "deriva del cero ~0.25-0.33 kg/min por celda: tarar al inicio de cada prueba",
+  "sin corrección por posición (error COP con pesa ~60 mm RMS)",
+  "masa de la pesa nominal, no verificada",
+  "calibrada con una sola persona",
+  "sesgo del COP de ~+20 mm en x (hacia C1/C2) con persona en el centro; no afecta métricas relativas (área, velocidad, rangos)"
+ ],
+ "reemplaza": "nada (sens_medido.json se conserva)",
+ "ajuste_peso_validacion": {
+  "factor_sensibilidades": 1.01945,
+  "motivo": "dos pruebas de pie en el centro marcaron 90.37 y 90.48 kg frente a 88.7 kg de báscula (+1.9 %); se multiplican las 4 sensibilidades por el factor (no cambia el COP)",
+  "sensibilidad_antes": {
+   "C1": -9390.9,
+   "C2": 9421.3,
+   "C3": 18667.7,
+   "C4": -20067.5
+  }
+ },
+ "validacion_persona_centro": {
+  "sesiones": [
+   "mqtt_sesion_20261214_232546 (de frente, tara 0-3 s)",
+   "mqtt_sesion_20261214_232817 (girado 180°, tara 0-2.2 s: se subió a los 2.5 s)"
+  ],
+  "peso_kg_antes_del_ajuste": [
+   90.37,
+   90.48
+  ],
+  "cop_medio_mm": [
+   [
+    43.6,
+    3.6
+   ],
+   [
+    -3.7,
+    -3.7
+   ]
+  ],
+  "sesgo_cop_mm": {
+   "x": 19.9,
+   "y": 0.0,
+   "nota": "media de las dos orientaciones; hacia el lado C1/C2. No corregido en las sensibilidades. Estimación con 2 pruebas, suponiendo los pies en el mismo sitio."
+  },
+  "descentrado_pies_mm": {
+   "x": 23.7,
+   "y": 3.7
+  }
+ }
+}
