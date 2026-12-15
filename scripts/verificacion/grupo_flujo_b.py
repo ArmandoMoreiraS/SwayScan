@@ -404,12 +404,63 @@ async def _f39() -> tuple[bool, str]:
     )
 
 
+async def _reenvios() -> int | None:
+    valor = (await estado_a()).get("dispositivo", {}).get("reenvios")
+    return valor if isinstance(valor, int) else None
+
+
+async def _f40() -> tuple[bool, str]:
+    """Modo pierde_primera (enmienda 002, D-014): el simulador pierde la primera respuesta de cada comando.
+
+    El backend reenvía `iniciar`, `detener` y `tarar` con el mismo id: las tres operaciones terminan bien,
+    el `detener` no lleva advertencias y `reenvios` aumenta en 3.
+    """
+    async with _simulador("pierde_primera") as sim:
+        await _conectado_tras()
+        reenvios_antes = await _reenvios()
+        codigo_ini, cuerpo_ini, _ = await http_post_pruebas(30)
+        pid = (cuerpo_ini.get("prueba") or {}).get("id") if isinstance(cuerpo_ini, dict) else None
+        try:
+            if not es_uuid(pid or ""):
+                raise ErrorVerificacion(f"iniciar devolvió HTTP {codigo_ini}")
+            await asyncio.sleep(1)
+            codigo_det, cuerpo_det, _ = await http_a("POST", f"/pruebas/{pid}/detener")
+            codigo_tara, _, _ = await http_a("POST", "/dispositivo/tarar")
+        finally:
+            await detener_prueba(pid)
+        reenvios_despues = await _reenvios()
+        tipos_reenviados = sorted(
+            tipo for tipo in ("iniciar", "detener", "tarar")
+            if sum(1 for c in sim.comandos if c.get("tipo") == tipo) == 2
+        )
+        ids_repetidos = all(
+            sum(1 for c in sim.comandos if c.get("id") == id_cmd) == 2
+            for id_cmd in {c.get("id") for c in sim.comandos}
+        )
+    advertencias = cuerpo_det.get("advertencias") if isinstance(cuerpo_det, dict) else None
+    aumento = None if reenvios_antes is None or reenvios_despues is None else reenvios_despues - reenvios_antes
+    ok = (
+        codigo_ini == 201
+        and codigo_det == 200
+        and advertencias == []
+        and codigo_tara == 200
+        and aumento == 3
+        and tipos_reenviados == ["detener", "iniciar", "tarar"]
+        and ids_repetidos
+    )
+    return ok, (
+        f"iniciar HTTP {codigo_ini}, detener HTTP {codigo_det} con advertencias {advertencias}, "
+        f"tarar HTTP {codigo_tara}; reenvios +{aumento} (esperado 3); comandos repetidos con mismo id: "
+        f"{'sí' if ids_repetidos else 'no'}"
+    )
+
+
 def _ejecutar_async(fn):
     return lambda: asyncio.run(fn())
 
 
 def ejecutar(tabla: Tabla) -> None:
-    """Registra en `tabla` las filas F18, F19, F20, F21, F22, F23, F33, F34, F38 y F39."""
+    """Registra en `tabla` las filas F18, F19, F20, F21, F22, F23, F33, F34, F38, F39 y F40."""
     comprobar(tabla, "F18", "Sin prueba durante 5 s con normal: sin descartes ni muestras enviadas", "RF-07", _ejecutar_async(_f18))
     comprobar(tabla, "F19", "Modo sin_prueba (20 muestras): descartadas_sin_prueba +20, sin registros, sin 20 líneas de descarte", "RF-17, RNF-08", _ejecutar_async(_f19))
     comprobar(tabla, "F20", "Modo invalidas: invalidas y validas coinciden con el simulador; conexión abierta", "RF-18", _ejecutar_async(_f20))
@@ -420,3 +471,4 @@ def ejecutar(tabla: Tabla) -> None:
     comprobar(tabla, "F34", "Tipo desconocido ignorado sin cerrar la conexión; /estado sin secretos", "RNF-07", _ejecutar_async(_f34))
     comprobar(tabla, "F38", "Muestras con decimal, fuera de rango o bool inválidas; negativas y extremos válidos", "RF-18, RF-35", _ejecutar_async(_f38))
     comprobar(tabla, "F39", "tarar: terminado sin vacío válido se rechaza; con vacío válido se acepta", "RF-06, RF-15, RF-35", _ejecutar_async(_f39))
+    comprobar(tabla, "F40", "Modo pierde_primera: iniciar 201, detener 200 sin advertencias, tarar 200 y reenvios +3 (mismo id)", "RF-06a, RF-06b (enmienda 002)", _ejecutar_async(_f40))

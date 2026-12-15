@@ -50,6 +50,7 @@ def test_estado_sin_dispositivo(servicio_en_memoria):
         "conectado_desde",
         "ultima_tara",
         "ultimo_vacio",
+        "reenvios",
     }
     assert datos["dispositivo"] == {
         "conectado": False,
@@ -59,6 +60,7 @@ def test_estado_sin_dispositivo(servicio_en_memoria):
         "conectado_desde": None,
         "ultima_tara": None,
         "ultimo_vacio": None,
+        "reenvios": 0,
     }
     assert datos["prueba_activa"] is None
     assert datos["descartadas_sin_prueba"] == 0

@@ -384,11 +384,13 @@ async def _c07() -> tuple[bool, str]:
 async def _c08() -> tuple[bool, str]:
     cliente = _ClienteMedido(base_url())
     async with _sim() as sim:
-        sim.configurar(deriva_cuentas_por_s={"C1": 400.0})
         _codigo, cuerpo = await _iniciar_calibracion(cliente)
         pid = cuerpo["procedimiento"]["id"]
         proc = cuerpo["procedimiento"]
         _cap, proc = await _avanzar(cliente, pid, sim, proc, "A1:vacio_ant")
+        # Deriva SIMULADA tras el vacío anterior: desplaza el cero ≥ 0,4 kg (límite 0,3 kg, D-015) con una pendiente
+        # que mantiene la dispersión de cada captura por debajo de 0,05 kg.
+        sim.configurar(deriva_cuentas_por_s={"C1": 700.0})
         _cap, proc = await _avanzar(cliente, pid, sim, proc, "A1:carga")
         cap_rechazo, proc = await _avanzar(cliente, pid, sim, proc, "A1:vacio_post")
         rechazo_ok = not cap_rechazo["valida"] and "deriva_excesiva" in cap_rechazo["motivos"]

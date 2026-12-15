@@ -105,7 +105,8 @@ Ejemplos **SIMULADOS**:
 - `tarar` pide al dispositivo medir el vacío (plataforma descargada) y devolver sus medias crudas. El dispositivo **no** guarda ni aplica la tara.
 - `lecturas` (int ≥ 1) lo fija el backend (constante `LECTURAS_TARA = 30`). A 10 SPS, 30 lecturas ≈ 3 s, dentro de la espera de 5 s. Un dispositivo que no lo entienda usa su valor por defecto y lo informa en `lecturas` de la respuesta.
 - `id`: cadena `"c<n>"`, única dentro de la conexión.
-- Si vence la espera, el comando se considera fallido (`dispositivo_sin_respuesta` en la API REST, ver `docs/contratos/rest-v1.md`).
+- Si vence la espera, el backend **reenvía una vez** el mismo comando, con el mismo `id` y los mismos campos, y espera de nuevo el mismo tiempo (enmienda 002, D-014). Vale la primera respuesta válida con ese `id`, sea del primer envío o del reenvío. Solo si tampoco llega, el comando se considera fallido (`dispositivo_sin_respuesta` en la API REST, ver `docs/contratos/rest-v1.md`).
+- **Obligación del dispositivo:** debe tolerar un comando repetido con el mismo `id`. Un `iniciar` repetido de la misma prueba se responde `aceptado`, y un `tarar` repetido mide otra vez el vacío. El backend interpreta un `rechazado` con motivo `prueba_no_activa` en la respuesta al reenvío de `detener` como confirmado (RF-06b de la enmienda 002). Si `iniciar` acaba sin respuesta, el backend envía `detener` con el mismo `prueba_id` sin esperar respuesta (RF-06c).
 - `iniciar` y `detener` llevan el `prueba_id` de la prueba.
 
 Ejemplos **SIMULADOS**:
@@ -152,6 +153,7 @@ Reglas de los RF-17 a RF-20 de la spec 002.
 
 ## 8. Cambios
 
+- **1.0 (2026-12-13, enmienda 002 D-014, sin cambio de versión):** el backend puede reenviar un comando con el mismo `id` si no recibe confirmación (sección 4); el dispositivo debe tolerarlo. No cambia ningún campo ni mensaje.
 - **1.0 (2026-12-12):** primera versión del contrato ESP32 ↔ backend (spec 002). Define `presentacion`, `muestra`,
   `respuesta` (dispositivo → backend) y `iniciar`, `detener`, `tarar` (backend → dispositivo), los códigos de cierre
   `4001`, `4002` y `4003`, y las reglas de descarte y conteo de muestras.

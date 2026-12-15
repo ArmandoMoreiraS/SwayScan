@@ -177,17 +177,18 @@ async def _f25() -> tuple[bool, str]:
         codigo, cuerpo, seg = await _post_pruebas(1, 30)
         pid = _pid_error(cuerpo)
         estado_pg = await _estado_pg(pid) if pid else ""
-        codigo_tara, _, seg_tara = await http_a("POST", "/dispositivo/tarar")
+        # Con el reintento de la enmienda 002 (D-014) el tarar tarda hasta ~10 s: el timeout HTTP va por encima
+        codigo_tara, _, seg_tara = await http_a("POST", "/dispositivo/tarar", timeout=15)
     ok = (
         codigo == 504
-        and seg <= 2.5
+        and seg <= 4.5
         and estado_pg == "fallida"
         and codigo_tara == 504
-        and seg_tara <= 5.5
+        and seg_tara <= 10.5
     )
     return ok, (
-        f"iniciar HTTP {codigo} en {seg:.2f} s (máx. 2.5); registro: {estado_pg or 'sin id'}; "
-        f"tarar HTTP {codigo_tara} en {seg_tara:.2f} s (máx. 5.5)"
+        f"iniciar HTTP {codigo} en {seg:.2f} s (máx. 4.5); registro: {estado_pg or 'sin id'}; "
+        f"tarar HTTP {codigo_tara} en {seg_tara:.2f} s (máx. 10.5)"
     )
 
 
@@ -376,7 +377,7 @@ def _ejecutar_async(fn):
 def ejecutar(tabla: Tabla) -> None:
     """Registra en `tabla` las filas F24..F32 (cada una con su escenario)."""
     comprobar(tabla, "F24", "Modo rechaza_iniciar: 502 dispositivo_rechazo con id, registro fallida, sin prueba activa", "RF-11", _ejecutar_async(_f24))
-    comprobar(tabla, "F25", "Modo no_responde: iniciar 504 en 2,5 s o menos con registro fallida; tarar 504 en 5,5 s o menos", "RF-06, RF-11, RNF-04", _ejecutar_async(_f25))
+    comprobar(tabla, "F25", "Modo no_responde: iniciar 504 en 4,5 s o menos con registro fallida; tarar 504 en 10,5 s o menos (con reenvío, D-014)", "RF-06, RF-11, RNF-04", _ejecutar_async(_f25))
     comprobar(tabla, "F26", "Dos iniciar simultáneos: exactamente un 201 y un 409; un registro nuevo", "RF-09", _ejecutar_async(_f26))
     comprobar(tabla, "F27", "Segunda conexión: cierre 4002 y el primer simulador sigue con su prueba activa", "RF-25", _ejecutar_async(_f27))
     comprobar(tabla, "F28", "PostgreSQL caída: iniciar 503 postgres_no_disponible y sin comando iniciar", "RF-11", _ejecutar_async(_f28))

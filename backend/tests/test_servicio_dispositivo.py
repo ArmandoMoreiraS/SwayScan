@@ -75,8 +75,10 @@ def test_estado_sin_dispositivo_tiene_las_claves_de_la_especificacion():
         "conectado_desde",
         "ultima_tara",
         "ultimo_vacio",
+        "reenvios",
     }
     assert estado["dispositivo"]["ultimo_vacio"] is None
+    assert estado["dispositivo"]["reenvios"] == 0
     assert estado["prueba_activa"] is None
     assert estado["descartadas_sin_prueba"] == 0
 

@@ -108,7 +108,7 @@ def test_umbrales_por_defecto_del_plan():
     assert u.cop_mm == 8.0  # D-010: umbral de COP de 8 mm
     assert u.persona_pct == 2.0
     assert u.dispersion_kg == 0.05
-    assert u.deriva_kg == 0.1
+    assert u.deriva_kg == 0.3  # D-015
     assert u.peso_minimo_cop_kg == 2.0
     assert u.celda_sin_respuesta_kg == 1.0
     assert u.lecturas_minimas == 32

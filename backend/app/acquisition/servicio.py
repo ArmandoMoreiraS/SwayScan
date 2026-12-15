@@ -130,6 +130,31 @@ class ContextoCalibracion(Protocol):
         ...
 
 
+async def _enviar_mensaje(conn: ConexionDispositivo, mensaje: dict) -> bool:
+    """Envía una trama al dispositivo. Devuelve `False` si la conexión falla (el mensaje no llegó)."""
+    try:
+        await conn.enviar_json(mensaje)
+        return True
+    except Exception:  # noqa: BLE001 - conexión rota: el comando no llegó
+        return False
+
+
+async def _esperar_respuesta(futuro: asyncio.Future, timeout: float) -> Respuesta | None:
+    """Espera la respuesta sin cancelar el futuro (el reenvío lo reutiliza). `None` si vence."""
+    hecho, _ = await asyncio.wait({futuro}, timeout=timeout)
+    return futuro.result() if hecho else None
+
+
+def _confirma_detener(respuesta: Respuesta | None, reenviado: bool) -> bool:
+    """Un `detener` cuenta como confirmado si el dispositivo lo aceptó. RF-06b: un `rechazado` con
+    motivo `prueba_no_activa` tras un reenvío también cuenta, porque el primer `detener` sí llegó."""
+    if respuesta is None:
+        return False
+    if respuesta.resultado == "aceptado":
+        return True
+    return reenviado and respuesta.resultado == "rechazado" and respuesta.motivo == "prueba_no_activa"
+
+
 class ServicioPruebas:
     """Control del dispositivo y de la prueba activa. Ver el plan 002 §3.4 para las reglas."""
 
@@ -154,6 +179,8 @@ class ServicioPruebas:
         self._ocupado = False
         self._pendientes: dict[str, asyncio.Future] = {}
         self._contador_cmd = 0
+        # Reenvíos de comandos sin confirmación (RF-06a), expuestos en `GET /estado`
+        self._reenvios = 0
         self._ultima_tara: datetime | None = None
         self._ultimo_vacio: dict | None = None
         self._descartadas_sin_prueba = 0
@@ -330,6 +357,7 @@ class ServicioPruebas:
                 "conectado_desde": self._conectado_desde.isoformat() if conectado else None,
                 "ultima_tara": self._ultima_tara.isoformat() if self._ultima_tara else None,
                 "ultimo_vacio": self._ultimo_vacio,
+                "reenvios": self._reenvios,
             },
             "prueba_activa": (
                 self._activa.a_dict(EstadoPrueba.ACTIVA, None) if self._activa else None
@@ -372,28 +400,55 @@ class ServicioPruebas:
         timeout: float,
         prueba_id: str | None = None,
         lecturas: int | None = None,
-    ) -> Respuesta | None:
-        """Envía un comando y espera su respuesta. Devuelve `None` si no hay dispositivo,
-        si no llega a tiempo o si la conexión falla. Siempre limpia `_pendientes`."""
+    ) -> tuple[Respuesta | None, bool]:
+        """Envía un comando y espera su respuesta (RF-06a). Devuelve `(respuesta, reenviado)`.
+
+        Si no llega confirmación en `timeout`, reenvía **el mismo JSON con el mismo id** y espera
+        otra vez; el futuro sigue registrado, así que vale también una respuesta tardía del primer
+        envío. `respuesta` es `None` si no hay dispositivo, si la conexión falla o si ninguna de las
+        dos esperas recibe respuesta. `reenviado` indica si se llegó a reenviar. Siempre limpia
+        `_pendientes`."""
         conn = self._dispositivo
         if conn is None:
-            return None
+            return None, False
         self._contador_cmd += 1
         id_cmd = f"c{self._contador_cmd}"
+        mensaje = comando(tipo, id_cmd, prueba_id, lecturas)
         # El futuro se registra ANTES de enviar: la respuesta puede llegar en cualquier momento
         futuro = asyncio.get_running_loop().create_future()
         self._pendientes[id_cmd] = futuro
         try:
-            try:
-                await conn.enviar_json(comando(tipo, id_cmd, prueba_id, lecturas))
-            except Exception:  # noqa: BLE001 - conexión rota: el comando no llegó, sin respuesta
-                return None
-            try:
-                return await asyncio.wait_for(futuro, timeout)
-            except TimeoutError:
-                return None
+            if not await _enviar_mensaje(conn, mensaje):
+                return None, False
+            respuesta = await _esperar_respuesta(futuro, timeout)
+            # Con respuesta, o con la conexión cambiada (dispositivo_desconectado da `None`): sin reenvío
+            if respuesta is not None or self._dispositivo is not conn:
+                return respuesta, False
+            self._reenvios += 1
+            logger.warning("Sin confirmación de %s (id %s): se reenvía el comando", tipo, id_cmd)
+            if not await _enviar_mensaje(conn, mensaje):
+                return None, True
+            return await _esperar_respuesta(futuro, timeout), True
         finally:
             self._pendientes.pop(id_cmd, None)
+
+    async def _detener_sin_esperar(self, prueba_id: str) -> None:
+        """RF-06c: envía `detener` con el id de un `iniciar` sin confirmación, sin esperar ni reenviar.
+
+        Es best-effort: no lanza excepciones. El futuro queda registrado solo hasta `TIMEOUT_DETENER_S`
+        para que una respuesta tardía no se cuente como descarte.
+        """
+        conn = self._dispositivo
+        if conn is None:
+            return
+        self._contador_cmd += 1
+        id_cmd = f"c{self._contador_cmd}"
+        futuro = asyncio.get_running_loop().create_future()
+        self._pendientes[id_cmd] = futuro
+        if not await _enviar_mensaje(conn, comando("detener", id_cmd, prueba_id)):
+            self._pendientes.pop(id_cmd, None)
+            return
+        asyncio.get_running_loop().call_later(TIMEOUT_DETENER_S, self._pendientes.pop, id_cmd, None)
 
     async def _cerrar_en_repo(self, prueba: SeguimientoPrueba, estado: str, fin: datetime) -> bool:
         """Cierra el registro en PostgreSQL. Devuelve `False` si falla (solo se registra en el log)."""
@@ -571,10 +626,13 @@ class ServicioPruebas:
                 self._retenidas = []
             # La prueba se registra en memoria antes de enviar `iniciar`
             self._activa = prueba
-            respuesta = await self._enviar_comando("iniciar", TIMEOUT_INICIAR_S, prueba_id)
+            respuesta, _ = await self._enviar_comando("iniciar", TIMEOUT_INICIAR_S, prueba_id)
             if respuesta is None or respuesta.resultado != "aceptado":
                 self._activa = None
                 self._limpiar_conversion()
+                if respuesta is None:
+                    # RF-06c: el dispositivo pudo aceptar el inicio; se le manda `detener` sin esperar
+                    await self._detener_sin_esperar(prueba_id)
                 await self._cerrar_en_repo(prueba, EstadoPrueba.FALLIDA.value, self._ahora())
                 if respuesta is None:
                     raise ErrorDominio(
@@ -636,8 +694,8 @@ class ServicioPruebas:
 
         advertencias: list[str] = []
         if enviar_detener:
-            respuesta = await self._enviar_comando("detener", TIMEOUT_DETENER_S, prueba.id)
-            if respuesta is None or respuesta.resultado != "aceptado":
+            respuesta, reenviado = await self._enviar_comando("detener", TIMEOUT_DETENER_S, prueba.id)
+            if not _confirma_detener(respuesta, reenviado):
                 advertencias.append("dispositivo_sin_confirmar_detener")
         if not await self._cerrar_en_repo(prueba, estado.value, fin):
             advertencias.append("registro_no_cerrado")
@@ -702,7 +760,7 @@ class ServicioPruebas:
     async def _medir_vacio(self) -> Respuesta:
         """Pide al dispositivo el vacío (`LECTURAS_TARA` lecturas). Devuelve la respuesta validada
         o lanza 504 (sin confirmación) o 502 (rechazo o vacío inválido). No cambia el estado."""
-        respuesta = await self._enviar_comando("tarar", TIMEOUT_TARA_S, lecturas=LECTURAS_TARA)
+        respuesta, _ = await self._enviar_comando("tarar", TIMEOUT_TARA_S, lecturas=LECTURAS_TARA)
         if respuesta is None:
             raise ErrorDominio("dispositivo_sin_respuesta", "El dispositivo no confirmó la tara", 504)
         if (
@@ -821,10 +879,12 @@ class ServicioPruebas:
             self._captura_muestras = []
             self._captura_t_ms = []
             self._captura = seguimiento
-            respuesta = await self._enviar_comando("iniciar", TIMEOUT_INICIAR_S, captura_id)
+            respuesta, _ = await self._enviar_comando("iniciar", TIMEOUT_INICIAR_S, captura_id)
             if respuesta is None or respuesta.resultado != "aceptado":
                 self._captura = None
                 if respuesta is None:
+                    # RF-06c: igual que en una prueba, `detener` sin esperar
+                    await self._detener_sin_esperar(captura_id)
                     raise ErrorDominio(
                         "dispositivo_sin_respuesta",
                         "El dispositivo no confirmó el inicio de la captura",
@@ -844,8 +904,8 @@ class ServicioPruebas:
                     "El dispositivo se desconectó durante la captura",
                     409,
                 )
-            respuesta = await self._enviar_comando("detener", TIMEOUT_DETENER_S, captura_id)
-            if respuesta is None or respuesta.resultado != "aceptado":
+            respuesta, reenviado = await self._enviar_comando("detener", TIMEOUT_DETENER_S, captura_id)
+            if not _confirma_detener(respuesta, reenviado):
                 logger.warning("El dispositivo no confirmó el fin de la captura")
 
             return Captura(

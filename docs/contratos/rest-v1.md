@@ -1,4 +1,4 @@
-# REST v1 — versión 1.2 — 2026-12-13
+# REST v1 — versión 1.3 — 2026-12-13
 
 Contrato de la API REST del backend (FastAPI). Lo cumplen el backend (`backend/app/api/`) y el frontend (`frontend/src/app/core/services/`).
 Este documento cubre el recurso de salud, el control de pruebas (spec 002) y la calibración y la validación rápida (spec 003); el resto de recursos se añadirán en sus specs.
@@ -79,7 +79,7 @@ El campo `origen` de las respuestas indica si los datos vienen del ESP32 real (`
  "contadores":{"recibidas":0,"validas":0,"descartadas":0,"invalidas":0,"fuera_de_orden":0,"duplicadas":0,"perdidas":0,"frecuencia_hz":null}}}
 ```
 
-Errores: ver la tabla común y los ejemplos de error más abajo. Para este endpoint aplican `422` (validación), `409 dispositivo_no_conectado`, `409 prueba_activa`, `409 operacion_en_curso`, `503 postgres_no_disponible`, `502 dispositivo_rechazo` y `504 dispositivo_sin_respuesta`. Los dos últimos incluyen `prueba_id` del registro, que queda en estado `fallida`.
+Errores: ver la tabla común y los ejemplos de error más abajo. Para este endpoint aplican `422` (validación), `409 dispositivo_no_conectado`, `409 prueba_activa`, `409 operacion_en_curso`, `503 postgres_no_disponible`, `502 dispositivo_rechazo` y `504 dispositivo_sin_respuesta`. Los dos últimos incluyen `prueba_id` del registro, que queda en estado `fallida`. Un `504` llega tras el reenvío del comando (≤ 4 s); después el backend envía `detener` con ese `prueba_id` sin esperar respuesta (enmienda 002, D-014).
 
 ### `POST /pruebas/{id}/detener`
 
@@ -117,16 +117,18 @@ Errores: `409 dispositivo_no_conectado`, `409 prueba_activa`, `409 operacion_en_
 - `dispositivo` no lleva `calibracion` (el dispositivo no conoce la calibración; la calibración se asigna en el objeto `prueba`).
 - `dispositivo.ultima_tara` y `dispositivo.ultimo_vacio` son `null` hasta la primera tara. Se conservan mientras el backend viva (también tras desconectarse el dispositivo) y solo cambian con una tara `terminado` válida; una tara rechazada no los modifica.
 - `ultimo_vacio` es `{"vacio_crudo":{"C1":…,"C2":…,"C3":…,"C4":…},"lecturas":n}` o `null`.
+- `dispositivo.reenvios` es un entero ≥ 0 (desde que arranca el backend) con el número de comandos que el backend reenvió por falta de confirmación (`iniciar`, `detener` o `tarar`, RF-06a de la enmienda 002). Es informativo y va también sin dispositivo conectado.
 
 ```json
 {"dispositivo":{"conectado":true,"firmware":"simulador-0.2","origen":"simulado","contrato":"1.0",
                 "conectado_desde":"2026-12-12T09:59:00.000000+00:00","ultima_tara":"2026-12-12T10:01:00.000000+00:00",
-                "ultimo_vacio":{"vacio_crudo":{"C1":120000.4,"C2":-84999.6,"C3":40000.2,"C4":-15000.1},"lecturas":30}},
+                "ultimo_vacio":{"vacio_crudo":{"C1":120000.4,"C2":-84999.6,"C3":40000.2,"C4":-15000.1},"lecturas":30},
+                "reenvios":0},
  "prueba_activa":null,
  "descartadas_sin_prueba":0}
 ```
 
-Sin dispositivo conectado, `dispositivo` vale `{"conectado":false,"firmware":null,"origen":null,"contrato":null,"conectado_desde":null,"ultima_tara":null,"ultimo_vacio":null}` (o el último `ultimo_vacio` conservado, si lo hubo).
+Sin dispositivo conectado, `dispositivo` vale `{"conectado":false,"firmware":null,"origen":null,"contrato":null,"conectado_desde":null,"ultima_tara":null,"ultimo_vacio":null,"reenvios":0}` (o el último `ultimo_vacio` conservado, si lo hubo, y el contador de `reenvios`).
 
 ### Errores
 
@@ -146,7 +148,7 @@ La validación de entrada (`422`) usa el formato estándar de FastAPI `{"detail"
 | `operacion_en_curso` | 409 | Otra operación de control (iniciar, detener o tarar) está en marcha. | `POST /pruebas`, `POST /dispositivo/tarar` |
 | `postgres_no_disponible` | 503 | No se puede registrar la prueba en PostgreSQL. | `POST /pruebas` |
 | `dispositivo_rechazo` | 502 | El ESP32 respondió con un error al comando, o respondió `terminado` a `tarar` sin un vacío válido. En `POST /pruebas` incluye `prueba_id` (registro `fallida`). | `POST /pruebas`, `POST /dispositivo/tarar` |
-| `dispositivo_sin_respuesta` | 504 | El ESP32 no respondió a tiempo. En `POST /pruebas` incluye `prueba_id` (registro `fallida`). | `POST /pruebas`, `POST /dispositivo/tarar` |
+| `dispositivo_sin_respuesta` | 504 | El ESP32 no respondió a tiempo, ni al reenvío del comando: ≤ 4 s en `iniciar`, ≤ 10 s en `tarar`. En `POST /pruebas` incluye `prueba_id` (registro `fallida`). | `POST /pruebas`, `POST /dispositivo/tarar` |
 | `prueba_no_activa` | 409 | No hay prueba activa, o el `id` no corresponde a la activa. | `POST /pruebas/{id}/detener` |
 | `sin_calibracion_vigente` | 409 | No hay calibración vigente para el origen del dispositivo. | `POST /pruebas`, `POST /validaciones-rapidas` |
 | `calibracion_en_duda` | 409 | La calibración vigente está en duda tras una validación rápida fallida. | `POST /pruebas` |
@@ -319,6 +321,7 @@ Objeto devuelto en `GET /calibraciones/{id}` (y en los `resultado` de las captur
 
 ## Cambios
 
+- **1.3 (2026-12-13): aditivo.** `dispositivo.reenvios` en `GET /estado` y tiempos del `504 dispositivo_sin_respuesta` con el reenvío de la enmienda 002 (D-014): fallo en ≤ 4 s (`iniciar`) y ≤ 10 s (`tarar`). El contrato ESP32↔backend sigue en 1.0 (nota en su sección "Cambios").
 - **1.2 (2026-12-13): aditivo.** Recursos nuevos de calibración, validación rápida y vacío posterior; claves nuevas `calibracion` y `cero` en `GET /estado`; campos nuevos del objeto `prueba`; `cero_id` en `POST /dispositivo/tarar`; nuevos `409`. El contrato ESP32↔backend no cambia.
 - **1.1 (2026-12-12):** aditivo. Añade `POST /pruebas`, `POST /pruebas/{id}/detener`, `POST /dispositivo/tarar` y `GET /estado`, con el objeto `prueba`, el formato de error `{"error":{...}}` y los 8 códigos de error descritos. `GET /health` no cambia. Ajusta la frase inicial del documento.
 - **1.1 (2026-12-12, ajustada antes de su integración por la enmienda de la spec 003, D-009):** `POST /dispositivo/tarar` devuelve `vacio_crudo` y `lecturas`; `GET /estado` elimina `dispositivo.calibracion` y añade `dispositivo.ultimo_vacio`.

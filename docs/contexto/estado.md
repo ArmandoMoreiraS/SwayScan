@@ -45,6 +45,7 @@
 - ⏳ No verificadas (opcionales): #4, #12, #14, #15, #16 y RNF-07 en Linux.
 
 ## Bloqueos / notas
+- USB con la placa real: ~1 de 60 líneas llega con una ráfaga de bytes 0xFF (ruido; cable único). Mitigado con D-014 (reenvío); vigilar `dispositivo.reenvios`.
 - F19 (002) cuenta las líneas «Descartadas» de todo el log del contenedor: falla si se repite la verificación sin reiniciar el backend. F25 (002) puede pasar de 2,5 s con el equipo cargado. F22, como F20, intermitente.
 - F20 (spec 002) es intermitente: a veces cuenta 1 válida menos que el simulador (muestra en tránsito al terminar la prueba). Revisar si se repite.
 - El test de rendimiento de la conversión (RNF-01, < 10 ms) puede fallar en Windows con el equipo cargado.

@@ -22,7 +22,7 @@ anterior y `tarar` responde `VACIO_SIM`; ese comportamiento no cambia. Tras `qui
 `colocar_persona()` la señal pasa a `senal = "mecanica"`: los crudos salen de `Mecanica`, una mecánica **SIMULADA**
 (valores inventados, no son de la plataforma): cero y sensibilidad por celda, pérdida de carga que depende de la
 posición (centro +15 % frente a las esquinas), factor por celda, deriva del cero y ruido gaussiano con semilla fija.
-Escenarios SIMULADOS de verificación: deriva excesiva (`configurar(deriva_cuentas_por_s={"C1": 400.0})`), ruido
+Escenarios SIMULADOS de verificación: deriva excesiva (`configurar(deriva_cuentas_por_s={"C1": 700.0})`), ruido
 excesivo (`configurar(ruido_cuentas=2000.0)`) y cambio de mecánica (`cambiar_mecanica(factor_celda={"C1": 1.25})`).
 La pesa virtual (`colocar_pesa`) y la persona SIMULADA (`colocar_persona`, COP que oscila ±15 mm alrededor de
 (10, −5) mm a 0,3 Hz) son también SIMULADAS.
@@ -32,8 +32,10 @@ Uso (desde la raíz del repositorio):
     python scripts/simulador_esp32.py --url ws://127.0.0.1:8000/ws/dispositivo [--modo normal] [--hz 10]
 
 Modos de fallo (`--modo`): sin_presentacion, version_incompatible, sin_prueba, invalidas, salta_seq, duplica,
-desordena, desconecta, rechaza_iniciar, no_responde. Cada uno provoca un comportamiento concreto del contrato
-para que el backend lo descarte, lo cuente o lo rechace.
+desordena, desconecta, rechaza_iniciar, no_responde, pierde_primera, iniciar_sin_respuesta. Cada uno provoca un
+comportamiento concreto del contrato para que el backend lo descarte, lo cuente o lo rechace. `pierde_primera` no
+envía la primera respuesta de cada `id` de comando (el backend la reenvía con el mismo `id`, enmienda 002 D-014);
+`iniciar_sin_respuesta` arranca las muestras pero nunca confirma `iniciar` (RF-06c: el backend da 504 y manda `detener`).
 
 No lee variables de entorno ni ficheros `.env`. No reconecta: si el backend cierra la conexión, termina.
 """
@@ -63,6 +65,8 @@ MODOS = (
     "desconecta",
     "rechaza_iniciar",
     "no_responde",
+    "pierde_primera",
+    "iniciar_sin_respuesta",
 )
 
 # Marca fija de origen en la presentación y en cada muestra (contrato v1.0).
@@ -210,6 +214,8 @@ class Simulador:
         self._prueba_id: str | None = None
         self._tarea_muestras: asyncio.Task | None = None
         self._tarea_sin_prueba: asyncio.Task | None = None
+        # Modo pierde_primera: ids de comando cuya primera respuesta ya se descartó
+        self._ids_con_respuesta_perdida: set[str] = set()
 
         # Mecánica SIMULADA (plan 003 §3.5). Por defecto la señal es la senoidal de siempre.
         self.senal = "senoidal"
@@ -293,7 +299,11 @@ class Simulador:
             return
         self._parar_muestras()
         self._prueba_id = comando.get("prueba_id")
-        await self._responder(ws, comando, "aceptado")
+        if self.modo == "iniciar_sin_respuesta":
+            # Acepta y transmite, pero la confirmación nunca sale del dispositivo
+            log.info("SIMULADO: iniciar aceptado sin enviar respuesta (modo iniciar_sin_respuesta)")
+        else:
+            await self._responder(ws, comando, "aceptado")
         self._tarea_muestras = asyncio.create_task(self._emitir_muestras(ws, self._prueba_id))
 
     async def _detener(self, ws, comando: dict) -> None:
@@ -307,6 +317,11 @@ class Simulador:
     async def _responder(
         self, ws, comando: dict, resultado: str, motivo: str | None = None, extra: dict | None = None
     ) -> None:
+        # pierde_primera: la primera respuesta de cada id se pierde; el reenvío del backend (mismo id) sí se contesta
+        if self.modo == "pierde_primera" and comando.get("id") not in self._ids_con_respuesta_perdida:
+            self._ids_con_respuesta_perdida.add(comando.get("id"))
+            log.info("SIMULADO: respuesta a %s descartada (modo pierde_primera)", comando.get("tipo"))
+            return
         respuesta = {"tipo": "respuesta", "id": comando.get("id"), "resultado": resultado}
         if motivo is not None:
             respuesta["motivo"] = motivo

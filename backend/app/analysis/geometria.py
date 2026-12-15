@@ -69,7 +69,7 @@ class Umbrales:
     persona_pct: float = 2.0
     dispersion_kg: float = 0.05
     persona_dispersion_pct: float = 0.5  # D-010: la persona se balancea; umbral relativo a su peso
-    deriva_kg: float = 0.1
+    deriva_kg: float = 0.3  # D-015 (antes 0.1): celdas de medio puente sensibles a la temperatura
     peso_minimo_cop_kg: float = 2.0
     celda_sin_respuesta_kg: float = 1.0
     lecturas_minimas: int = 32

@@ -188,6 +188,8 @@ Modos de fallo:
 | `desconecta` | Tras `--desconecta-tras` muestras corta el transporte sin cierre limpio. |
 | `rechaza_iniciar` | Responde `rechazado` a `iniciar`. |
 | `no_responde` | Ignora todos los comandos y no envía muestras. |
+| `pierde_primera` | No envía la primera respuesta de cada `id` de comando; las siguientes sí. Así el backend tiene que reenviar (D-014, fila F40). |
+| `iniciar_sin_respuesta` | Acepta `iniciar` y transmite muestras, pero nunca confirma `iniciar`. El backend da 504 y envía `detener` sin esperar (RF-06c). |
 
 **Aviso:** recargar el backend (`docker compose restart backend`) corta la conexión del simulador y de cualquier ESP32 real. Hay que volver a conectarlo.
 
@@ -259,19 +261,21 @@ Ajuste el puerto del `--url` si cambió `BACKEND_PORT`. No ejecute a la vez el s
 ```bash
 python scripts/verificar_entorno.py              # infraestructura, flujos A, B y C, y calibración
 python scripts/verificar_entorno.py --solo infra # solo I01..I12
-python scripts/verificar_entorno.py --solo flujo # solo F01..F39
+python scripts/verificar_entorno.py --solo flujo # solo F01..F40
 python scripts/verificar_entorno.py --solo calibracion # solo C01..C15, S01..S09 (stream) y las finales
 ```
 
 - **Qué hace:** deja el entorno arriba, ejecuta las comprobaciones (cada una es una fila PASA/FALLA con su requisito), detiene y restaura PostgreSQL, MongoDB y el backend cuando un escenario lo necesita, y al final imprime la tabla. Sale con código 0 solo si todas las filas pasan.
-- **Duración:** menos de 10 minutos sin el grupo de calibración. El grupo `calibracion` (C01..C15) añade unos 10 minutos (dos calibraciones completas con el simulador y dos validaciones rápidas). Dentro de él, el grupo stream (S01..S09) añade unos 2,5 minutos. Con ambos el límite es de 20 minutos (la fila `T` lo comprueba). La ejecución completa tiene 77 filas (68 anteriores, con F33 enmendada, más S01..S09).
+- **Duración:** menos de 10 minutos sin el grupo de calibración. El grupo `calibracion` (C01..C15) añade unos 10 minutos (dos calibraciones completas con el simulador y dos validaciones rápidas). Dentro de él, el grupo stream (S01..S09) añade unos 2,5 minutos. Con ambos el límite es de 20 minutos (la fila `T` lo comprueba). La ejecución completa tiene 78 filas (69 anteriores, con F33 enmendada y F40 añadida, más S01..S09).
 - **Requisitos:** Docker Desktop en marcha y un `.env` en la raíz del repositorio. No se publica ningún secreto.
 - **Seguridad de los datos:** no borra volúmenes (no usa `down -v`), no imprime valores de `.env` y solo borra los registros `origen='simulado'` que la propia verificación creó. Al terminar deja el entorno sano y el simulador detenido.
-- **Comprobaciones:** `I01..I12` (infraestructura: compose, arranque, salud, puertos, caídas de bases, frontend y logs), `F01..F39` (migraciones, conexión, control de pruebas, recepción de muestras, fallos y recuperación), `F36`/`F37` (estado final sin cambios en `.env` ni en git, y registros previos intactos) `C01..C15` (calibración, spec 003: cero, calibración completa con el simulador, ficha, inmutabilidad, rechazos, validación rápida, retirada, procedimiento en curso y limpieza) y `S01..S09` (stream `/ws/stream`, spec 005: estado inicial, muestras sin calibración y calibradas, contadores frente a PostgreSQL, fallos del simulador, plataforma vacía, saturación, carga de tres clientes con latencia, captura de validación y ausencia de secretos).
+- **Comprobaciones:** `I01..I12` (infraestructura: compose, arranque, salud, puertos, caídas de bases, frontend y logs), `F01..F40` (migraciones, conexión, control de pruebas, recepción de muestras, fallos y recuperación), `F36`/`F37` (estado final sin cambios en `.env` ni en git, y registros previos intactos) `C01..C15` (calibración, spec 003: cero, calibración completa con el simulador, ficha, inmutabilidad, rechazos, validación rápida, retirada, procedimiento en curso y limpieza) y `S01..S09` (stream `/ws/stream`, spec 005: estado inicial, muestras sin calibración y calibradas, contadores frente a PostgreSQL, fallos del simulador, plataforma vacía, saturación, carga de tres clientes con latencia, captura de validación y ausencia de secretos).
 - **Calibración en la verificación:** todo es **SIMULADO**. Antes de empezar guarda la calibración simulada vigente y la retira; al terminar borra solo las calibraciones, ceros y validaciones simulados que creó y restaura la vigente previa. `C15` comprueba que los conteos son los iniciales y que las respuestas no contienen secretos.
 - **Filas de la enmienda D-009 (lecturas crudas):**
   - `F38`: muestras con decimal, fuera de rango o bool inválidas; negativas y extremos válidos (cliente WebSocket directo que se presenta como simulado).
   - `F39`: `tarar` con `terminado` sin vacío válido se rechaza (502 `dispositivo_rechazo`); con vacío válido se acepta (200) y `ultimo_vacio` se actualiza.
+  - `F25` (enmienda 002, D-014): modo `no_responde`, `iniciar` 504 en 4,5 s o menos y `tarar` 504 en 10,5 s o menos (con el reenvío).
+  - `F40` (enmienda 002, D-014): modo `pierde_primera`, `iniciar` 201, `detener` 200 sin advertencias, `tarar` 200 y `dispositivo.reenvios` +3.
 - **Qué queda manual** (no lo comprueba el script):
   - consola del navegador;
   - indicación visual en la interfaz;

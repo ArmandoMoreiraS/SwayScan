@@ -11,6 +11,27 @@ Formato:
 
 ---
 
+## D-015 — Límite de deriva entre vacíos de 0.3 kg (enmienda a la 003)  (2026-12-13 · Aceptada)
+**Contexto:** con la plataforma real vacía y sin tocar, el cero de cada canal deriva de forma independiente (rango total
+0,67 kg en 5 min; en vacíos separados 36–60 s solo pasa el 29–40 % con 0,1 kg). Las celdas son de medio puente (3 hilos)
+completadas con 2 resistencias de 1 kΩ por canal; la persona confirmó con la prueba del dedo que la lectura varía con el calor.
+**Decisión:** el límite de deriva entre el vacío anterior y el posterior de una carga sube de 0,1 a **0,3 kg** equivalentes
+del total (pasan ~75–84 % con los datos medidos). Como el cero de cada carga es el promedio de ambos vacíos, el error de
+carga es ≤ ~D/2 (0,15 kg, 1,7 % de la pesa de 20 lb). No cambian los criterios de aceptación (peso 2 %, COP 8 mm, persona 2 %),
+la dispersión (0,05 kg) ni la validez del cero (5 min).
+**Consecuencias:** la estabilidad térmica del cero es una fuente de incertidumbre del sistema que debe documentarse en la tesis.
+Mejora de hardware posible: redes de resistencias emparejadas de bajo coeficiente térmico o celdas de puente completo.
+
+## D-014 — Reenvío de un comando sin confirmación (enmienda a la 002)  (2026-12-13 · Aceptada)
+**Contexto:** con la placa real por USB, 1 de cada 60 respuestas llega corrupta (ráfaga de bytes `0xFF` en lugar del `{`
+inicial); el puente la descarta, el backend da 504 y el ESP32, que sí aceptó, sigue transmitiendo. Una calibración
+(~90 respuestas) fallaría casi seguro. La persona no puede cambiar el cable.
+**Decisión:** el backend reenvía una vez el mismo comando con el mismo `id` si no llega confirmación; `rechazado/prueba_no_activa`
+tras reenviar `detener` cuenta como confirmado; tras un 504 de `iniciar` se envía `detener` sin esperar. Fallo definitivo
+en ≤ 4 s (`iniciar`, `detener`) y ≤ 10 s (`tarar`). Contrato ESP32↔backend sigue en 1.0 (nota en "Cambios"); REST v1.3
+(`dispositivo.reenvios`). Detalle: `specs/002-adquisicion-control/enmienda-reintento.md` (T45–T50).
+**Consecuencias:** F25 cambia de tiempos; fila nueva F40. El origen físico del ruido queda sin resolver.
+
 ## D-013 — Decisiones técnicas del plan de la spec 005 (cop-plotter)  (2026-12-13 · Aceptada por D-011)
 **Decisión:** (1) conversión y publicación síncronas en `ServicioPruebas._procesar_muestra` (microsegundos, sin consultas
 a PostgreSQL durante la prueba: modelo y cero se cargan al iniciar); (2) `Difusor` con cola de 50 muestras por cliente,

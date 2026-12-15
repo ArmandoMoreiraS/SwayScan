@@ -198,7 +198,12 @@ async def ejecutar_procedimiento(
         if not captura["valida"]:
             rechazos_seguidos += 1
             motivos = "; ".join(MOTIVOS_ES.get(m, m) for m in captura["motivos"])
-            mostrar(f"Captura rechazada en {paso['id']}: {motivos}. Se repite el paso.")
+            detalle = ", ".join(
+                f"{clave} {captura[clave]:.3f} kg"
+                for clave in ("deriva_kg", "dispersion_kg")
+                if isinstance(captura.get(clave), (int, float))
+            )
+            mostrar(f"Captura rechazada en {paso['id']}: {motivos} ({detalle}). Se repite el paso.")
             if intentos_maximos is not None and rechazos_seguidos >= intentos_maximos:
                 raise ErrorProcedimiento(f"demasiados rechazos seguidos en {paso['id']}")
             continue
